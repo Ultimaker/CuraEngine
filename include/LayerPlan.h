@@ -72,6 +72,8 @@ class LayerPlan : public types::NoCopy
     friend class LayerPlanBuffer;
 #ifdef BUILD_TESTS
     friend class AddTravelTest;
+    FRIEND_TEST(LayerPlanTest, WithinInfillMinimumBoundaryPreservesInfillArea);
+    FRIEND_TEST(LayerPlanTest, WithinInfillPreferredBoundaryAvoidsSkinEdge);
     friend class DISABLED_FffGcodeWriterTest_SurfaceGetsExtraInfillLinesUnderIt_Test;
     friend class AntiOozeAmountsTest;
     FRIEND_TEST(AntiOozeAmountsTest, ComputeAntiOozeAmounts);
@@ -972,12 +974,12 @@ private:
      * Minimum combing boundary:
      *  - If CombingMode::All: Add the outline offset (skin, infill and inner walls).
      *  - If CombingMode::NoSkin: Add the outline offset, subtract skin (infill and inner walls).
-     *  - If CombingMode::Infill: Add the infill (infill only).
+     *  - If CombingMode::Infill: Add the infill (infill only) as a fallback boundary.
      *
      * Preferred combing boundary:
      *  - If CombingMode::All: Add the increased outline offset (skin, infill and part of the inner walls).
      *  - If CombingMode::NoSkin: Add the increased outline offset, subtract skin (infill and part of the inner walls).
-     *  - If CombingMode::Infill: Add the infill (infill only).
+     *  - If CombingMode::Infill: Add the infill, excluding the configured avoidance distance around skin.
      *
      * \param boundary_type The boundary type to compute.
      * \return the combing boundary or an empty Shape if no combing is required
