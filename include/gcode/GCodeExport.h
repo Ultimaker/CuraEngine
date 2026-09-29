@@ -36,6 +36,7 @@ class SliceDataStorage;
 struct WipeScriptConfig;
 struct ExtruderPrintInformation;
 #ifdef BUILD_TESTS
+class LayerPlanTest_TravelRetractionUsesActiveExtruderAfterToolChange_Test;
 class GCodeExportTest;
 class GriffinHeaderTest;
 class AntiOozeAmountsTest;
@@ -84,6 +85,7 @@ class GcodeTemplateResolver;
 class GCodeExport : public types::NoCopy
 {
 #ifdef BUILD_TESTS
+    friend class ::curaengine::LayerPlanTest_TravelRetractionUsesActiveExtruderAfterToolChange_Test;
     friend class ::curaengine::GCodeExportTest;
     friend class ::curaengine::GriffinHeaderTest;
     friend class ::curaengine::AntiOozeAmountsTest;
