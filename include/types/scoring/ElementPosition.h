@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "seam/seam_corners.h"
+#include "seam/SeamCandidate.h"
 #include "types/geometry/Point2LL.h"
 
 namespace curaengine::types::scoring

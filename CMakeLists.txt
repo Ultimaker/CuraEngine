@@ -173,6 +173,11 @@ set(engine_SRCS # Except main.cpp.
         src/progress/Progress.cpp
         src/progress/ProgressStageEstimator.cpp
 
+        src/seam/CornerSeamCandidatesGenerator.cpp
+        src/seam/JunctionsSeamCandidatesGenerator.cpp
+        src/seam/RandomSeamCandidatesGenerator.cpp
+        src/seam/SeamCandidatesGenerator.cpp
+        src/seam/UserSpecifiedSeamCandidatesGenerator.cpp
         src/seam/seam.cpp
 
         src/types/AdaptiveLayer.cpp
