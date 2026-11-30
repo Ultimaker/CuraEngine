@@ -8,6 +8,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "types/geometry/Point2D.h"
 #include "types/geometry/Point3Matrix.h"
 #include "types/geometry/PointMatrix.h"
 #include "utils/math.h"
@@ -260,6 +261,19 @@ coord_t getDistFromLine(const Point2LL& p, const Point2LL& a, const Point2LL& b)
     const coord_t area_times_two = std::abs((p.X - b.X) * (p.Y - a.Y) + (a.X - p.X) * (p.Y - b.Y)); // Shoelace formula, factored
     const coord_t px_size = area_times_two / ab_size;
     return px_size;
+}
+
+double getDistFromRay(const Point2D& p, const Point2D& origin, const Point2D& direction)
+{
+    const Point2D origin_to_point = p - origin;
+
+    if (Point2D::dot(origin_to_point, direction) <= 0.0)
+    {
+        return origin_to_point.vSize();
+    }
+
+    // The point is ahead of the origin, so the distance is the one to the line
+    return std::abs(Point2D::cross(direction, origin_to_point));
 }
 
 Point2LL getBisectorVector(const Point2LL& intersect, const Point2LL& a, const Point2LL& b, const coord_t vec_len)
