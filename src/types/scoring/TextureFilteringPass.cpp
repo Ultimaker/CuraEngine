@@ -7,7 +7,7 @@
 
 #include "TextureArea.h"
 #include "TextureDataProvider.h"
-#include "seam/seam_corners.h"
+#include "seam/SeamCandidate.h"
 #include "types/scoring/ElementPosition.h"
 
 

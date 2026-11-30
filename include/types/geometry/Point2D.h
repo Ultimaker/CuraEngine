@@ -57,6 +57,17 @@ public:
         return Point2D(-y_, x_);
     }
 
+    /*!
+     * Rotates the point around the origin
+     * \param angle The angle to rotate by, in radians. A positive angle rotates counter-clockwise
+     */
+    Point2D rotated(const double angle) const
+    {
+        const double cosine = std::cos(angle);
+        const double sine = std::sin(angle);
+        return Point2D(x_ * cosine - y_ * sine, x_ * sine + y_ * cosine);
+    }
+
     Point2D operator/(const double scale) const
     {
         return Point2D(x_ / scale, y_ / scale);
@@ -85,6 +96,14 @@ public:
     static double dot(const Point2D& p0, const Point2D& p1)
     {
         return p0.x_ * p1.x_ + p0.y_ * p1.y_;
+    }
+
+    /*!
+     * The z component of the cross product of the two vectors, which is positive if p1 is counter-clockwise from p0
+     */
+    static double cross(const Point2D& p0, const Point2D& p1)
+    {
+        return p0.x_ * p1.y_ - p0.y_ * p1.x_;
     }
 
     auto operator<=>(const Point2D&) const = default;

@@ -3,7 +3,7 @@
 
 #include "types/scoring/BestElementFinder.h"
 
-#include "seam/seam_corners.h"
+#include "seam/SeamCandidate.h"
 #include "types/AngleDegrees.h"
 #include "types/geometry/Point2LL.h"
 #include "types/scoring/CriteriaPass.h"

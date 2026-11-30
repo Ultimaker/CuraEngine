@@ -5,7 +5,7 @@
 
 #include <range/v3/algorithm/partition.hpp>
 
-#include "seam/seam_corners.h"
+#include "seam/SeamCandidate.h"
 #include "types/geometry/Shape.h"
 #include "types/scoring/ElementPosition.h"
 

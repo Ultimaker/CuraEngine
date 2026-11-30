@@ -58,7 +58,6 @@
 #include "types/geometry/PointMatrix.h"
 #include "types/geometry/Simplify.h"
 #include "types/geometry/sparse_point_grid_inclusive_impl/SparsePointGridInclusiveElem.h"
-#include "types/scoring/VerticalAlignmentScoringCriterion.h"
 #include "utils/linear_alg_2d.h"
 #include "utils/math.h"
 #include "utils/polygon_utils.h"

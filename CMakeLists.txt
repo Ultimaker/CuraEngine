@@ -219,12 +219,9 @@ set(engine_SRCS # Except main.cpp.
         src/types/geometry/MixedPolylineStitcher.cpp
 
         src/types/scoring/BestElementFinder.cpp
-        src/types/scoring/CornerScoringCriterion.cpp
         src/types/scoring/DistanceScoringCriterion.cpp
         src/types/scoring/ExclusionAreaFilteringPass.cpp
-        src/types/scoring/RandomScoringCriterion.cpp
         src/types/scoring/TextureFilteringPass.cpp
-        src/types/scoring/VerticalAlignmentScoringCriterion.cpp
         src/types/scoring/WeighedScoringCriteriaPass.cpp
 
         src/types/geometry/ClosedLinesSet.cpp

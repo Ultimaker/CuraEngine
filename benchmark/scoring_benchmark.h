@@ -6,10 +6,9 @@
 
 #include <benchmark/benchmark.h>
 
-#include "seam/seam_corners.h"
+#include "seam/SeamCandidate.h"
 #include "types/geometry/ExtrusionLine.h"
 #include "types/scoring/BestElementFinder.h"
-#include "types/scoring/CornerScoringCriterion.h"
 #include "types/scoring/DistanceScoringCriterion.h"
 #include "types/scoring/WeighedScoringCriteriaPass.h"
 
@@ -38,7 +37,6 @@ public:
         for (size_t i = 0; i < points_count; ++i)
         {
             candidates.emplace_back(extrusion_line, i);
-            candidates.back().score = std::abs(std::sin(static_cast<double>(i)));
         }
     }
 
@@ -53,19 +51,19 @@ BENCHMARK_DEFINE_F(ScoringTestFixture, ScoringTest_WorstCase)(benchmark::State& 
     {
         types::scoring::BestElementFinder<seam::SeamCandidate> best_element_finder;
 
-        // Pass 1 : find corners
+        // Pass 1 : find the candidates that are the closest to a first position
         auto main_criteria_pass = std::make_shared<types::scoring::WeighedScoringCriteriaPass<seam::SeamCandidate>>();
         main_criteria_pass->outsider_delta_threshold = 0.05;
 
         types::scoring::WeighedScoringCriteriaPass<seam::SeamCandidate>::WeighedCriterion main_criterion;
-        main_criterion.criterion = std::make_shared<types::scoring::CornerScoringCriterion>(types::EZSeamCornerPrefType::ZSeamCornerPrefWeighted);
+        main_criterion.criterion = types::scoring::DistanceScoringCriterion<seam::SeamCandidate>::makeUnbounded(types::geometry::Point2LL(0, 5000));
         main_criteria_pass->criteria.push_back(main_criterion);
 
         best_element_finder.appendCriteriaPass(main_criteria_pass);
 
         // Pass 2 : fallback to distance calculation
         best_element_finder.appendSingleCriterionPass(
-            std::make_shared<types::scoring::DistanceScoringCriterion<seam::SeamCandidate>>(types::geometry::Point2LL(1000, 0)));
+            types::scoring::DistanceScoringCriterion<seam::SeamCandidate>::makeUnbounded(types::geometry::Point2LL(1000, 0)));
 
         best_element_finder.findBestElement(candidates);
     }
