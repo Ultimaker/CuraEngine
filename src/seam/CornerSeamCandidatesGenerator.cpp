@@ -116,7 +116,8 @@ static CornerDetectionParams makeCornerDetectionParams(const coord_t wall_line_w
 
 static double distanceToFillet(const Fillet& fillet, const Point2D& point)
 {
-    double distance = std::min(linear_alg_2d::getDistFromRay(point, fillet.tangent_in, -fillet.direction_in), linear_alg_2d::getDistFromRay(point, fillet.tangent_out, fillet.direction_out));
+    double distance
+        = std::min(linear_alg_2d::getDistFromRay(point, fillet.tangent_in, -fillet.direction_in), linear_alg_2d::getDistFromRay(point, fillet.tangent_out, fillet.direction_out));
 
     if (fillet.radius > 0.0)
     {

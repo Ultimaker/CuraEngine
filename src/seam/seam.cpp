@@ -531,7 +531,8 @@ static std::vector<SeamCandidate>
     {
         const std::optional<SeamCandidate> candidate = JunctionsSeamCandidatesGenerator::makeInterJunctionsCandidate(
             extrusion_line,
-            [&seams_group, max_distance_squared](const Point2LL& segment_start, const Point2LL& segment_end) -> std::optional<JunctionsSeamCandidatesGenerator::AddSplitJunctionCandidate>
+            [&seams_group,
+             max_distance_squared](const Point2LL& segment_start, const Point2LL& segment_end) -> std::optional<JunctionsSeamCandidatesGenerator::AddSplitJunctionCandidate>
             {
                 // For this segment, keep the seam that is the closest to it, if there is any close enough
                 std::optional<JunctionsSeamCandidatesGenerator::AddSplitJunctionCandidate> best_segment_candidate;

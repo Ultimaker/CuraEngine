@@ -64,8 +64,10 @@ public:
      * \param distance_type The way the distance is measured
      * \param distance_divider The divider of the distance in the score formula, which must be strictly positive
      */
-    static std::shared_ptr<DistanceScoringCriterion>
-        makeUnbounded(const types::geometry::Point2LL& target_position, const DistanceType distance_type = default_distance_type, const double distance_divider = default_distance_divider);
+    static std::shared_ptr<DistanceScoringCriterion> makeUnbounded(
+        const types::geometry::Point2LL& target_position,
+        const DistanceType distance_type = default_distance_type,
+        const double distance_divider = default_distance_divider);
 
     /*!
      * Makes a criterion with an unbounded score, the distance being the one to the closest of the target positions

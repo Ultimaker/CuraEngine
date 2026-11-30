@@ -27,7 +27,8 @@ public:
      * \param acceptable_candidates_finder The finder that keeps only the acceptable candidates. It is ignored if it has no pass
      * \return The seam candidates of the line, which may be empty
      */
-    std::vector<SeamCandidate> makeCandidates(types::geometry::ExtrusionLine& extrusion_line, const types::scoring::BestElementFinder<SeamCandidate>& acceptable_candidates_finder) const;
+    std::vector<SeamCandidate>
+        makeCandidates(types::geometry::ExtrusionLine& extrusion_line, const types::scoring::BestElementFinder<SeamCandidate>& acceptable_candidates_finder) const;
 
     /*!
      * Generates all the candidates of an extrusion line, without any filtering or selection
