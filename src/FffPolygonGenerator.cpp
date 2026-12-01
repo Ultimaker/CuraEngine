@@ -697,7 +697,7 @@ void FffPolygonGenerator::processInfillMesh(SliceDataStorage& storage, const siz
 
 void FffPolygonGenerator::processDerivedWallsSkinInfill(SliceMeshStorage& mesh)
 {
-    if (mesh.settings.get<bool>("infill_support_enabled"))
+    if (mesh.settings.get<bool>("infill_support_enabled") && mesh.settings.get<EFillMethod>("infill_pattern") != EFillMethod::Lightning)
     { // create gradual infill areas
         SkinInfillAreaComputation::generateInfillSupport(mesh);
     }
