@@ -6,6 +6,7 @@
 #include <chrono>
 #include <exception>
 #include <fstream>
+#include <type_traits>
 #include <utility>
 
 #include <boost/asio/as_tuple.hpp>
@@ -30,14 +31,14 @@ namespace curaengine::communication::grpc
 GrpcTransport::GrpcTransport(const std::string& endpoint, const ::grpc::ChannelArguments& arguments)
     : channel_(::grpc::CreateCustomChannel(endpoint, ::grpc::InsecureChannelCredentials(), arguments))
     , stub_(proto::CuraEngineCommunication::NewStub(channel_))
-    , send_queue_(grpc_context_.get_executor(), send_channel_buffer_size)
-    , receive_queue_(grpc_context_.get_executor(), receive_channel_buffer_size)
+    , send_queue_(grpc_context_.get_executor(), send_queue_buffer_size)
+    , receive_queue_(grpc_context_.get_executor(), receive_queue_buffer_size)
 {
 }
 
 bool GrpcTransport::connect()
 {
-    bool connected = channel_->WaitForConnected(std::chrono::system_clock::now() + 10s);
+    bool const connected = channel_->WaitForConnected(std::chrono::system_clock::now() + 10s);
     if (connected)
     {
         grpc_thread_ = std::thread(
@@ -51,63 +52,70 @@ bool GrpcTransport::connect()
     return connected;
 }
 
-bool GrpcTransport::sendMessage(google::protobuf::Message&& message)
+template<typename Message>
+bool GrpcTransport::sendMessage(Message&& message)
 {
     proto::CuraEngineMessage envelope;
 
-    if (auto* progress = dynamic_cast<proto::Progress*>(&message))
+    if constexpr (std::is_same_v<Message, proto::Progress>)
     {
-        *envelope.mutable_progress() = std::move(*progress);
+        *envelope.mutable_progress() = std::move(message);
     }
-    else if (auto* layer = dynamic_cast<proto::Layer*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::Layer>)
     {
-        *envelope.mutable_layer() = std::move(*layer);
+        *envelope.mutable_layer() = std::move(message);
     }
-    else if (auto* layer = dynamic_cast<proto::LayerOptimized*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::LayerOptimized>)
     {
-        *envelope.mutable_layer_optimized() = std::move(*layer);
+        *envelope.mutable_layer_optimized() = std::move(message);
     }
-    else if (auto* gcode = dynamic_cast<proto::GCodeLayer*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::GCodeLayer>)
     {
-        *envelope.mutable_gcode_layer() = std::move(*gcode);
+        *envelope.mutable_gcode_layer() = std::move(message);
     }
-    else if (auto* uuid = dynamic_cast<proto::SliceUUID*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::SliceUUID>)
     {
-        *envelope.mutable_slice_uuid() = std::move(*uuid);
+        *envelope.mutable_slice_uuid() = std::move(message);
     }
-    else if (auto* estimates = dynamic_cast<proto::PrintTimeMaterialEstimates*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::PrintTimeMaterialEstimates>)
     {
-        *envelope.mutable_print_time_material_estimates() = std::move(*estimates);
+        *envelope.mutable_print_time_material_estimates() = std::move(message);
     }
-    else if (auto* extruder = dynamic_cast<proto::InitialExtruder*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::InitialExtruder>)
     {
-        *envelope.mutable_initial_extruder() = std::move(*extruder);
+        *envelope.mutable_initial_extruder() = std::move(message);
     }
-    else if (auto* finished = dynamic_cast<proto::SlicingFinished*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::SlicingFinished>)
     {
-        *envelope.mutable_slicing_finished() = std::move(*finished);
+        *envelope.mutable_slicing_finished() = std::move(message);
     }
     else
     {
-        spdlog::error("Unsupported Cura gRPC output message type: {}", message.GetTypeName());
-        return false;
+        static_assert(sizeof(Message) == 0, "Unsupported Cura gRPC output message type");
     }
 
     // Push the envelope to the queue and wait until it has been actually added (but not yet written)
-    const auto [send_error] = send_queue_.async_send(boost::system::error_code{}, std::move(envelope), ba::as_tuple(ba::use_future)).get();
-
-    return ! send_error;
+    return ! send_queue_.send(std::move(envelope));
 }
+
+template bool GrpcTransport::sendMessage<proto::Progress>(proto::Progress&&);
+template bool GrpcTransport::sendMessage<proto::Layer>(proto::Layer&&);
+template bool GrpcTransport::sendMessage<proto::LayerOptimized>(proto::LayerOptimized&&);
+template bool GrpcTransport::sendMessage<proto::GCodeLayer>(proto::GCodeLayer&&);
+template bool GrpcTransport::sendMessage<proto::SliceUUID>(proto::SliceUUID&&);
+template bool GrpcTransport::sendMessage<proto::PrintTimeMaterialEstimates>(proto::PrintTimeMaterialEstimates&&);
+template bool GrpcTransport::sendMessage<proto::InitialExtruder>(proto::InitialExtruder&&);
+template bool GrpcTransport::sendMessage<proto::SlicingFinished>(proto::SlicingFinished&&);
 
 std::optional<proto::CuraClientMessage> GrpcTransport::takeNextMessage()
 {
-    auto [receive_error, received_message] = receive_queue_.async_receive(ba::as_tuple(ba::use_future)).get();
-    if (receive_error)
+    proto::CuraClientMessage received_message;
+    if (receive_queue_.receive(received_message))
     {
         return std::nullopt;
     }
 
-    return std::move(received_message);
+    return received_message;
 }
 
 ba::awaitable<void> GrpcTransport::handleIncomingMessages(RPC& rpc)
@@ -125,7 +133,7 @@ ba::awaitable<void> GrpcTransport::handleIncomingMessages(RPC& rpc)
             co_return;
         }
 
-        const auto [queue_error] = co_await receive_queue_.async_send(boost::system::error_code{}, std::move(incoming_message), ba::as_tuple(ba::use_awaitable));
+        const boost::system::error_code queue_error = co_await receive_queue_.asyncSend(std::move(incoming_message));
         if (queue_error)
         {
             // The queue has been closed, which means we should stop
@@ -138,7 +146,8 @@ ba::awaitable<void> GrpcTransport::handleSendingMessages(RPC& rpc)
 {
     while (true)
     {
-        auto [queue_error, outgoing_message] = co_await send_queue_.async_receive(ba::as_tuple(ba::use_awaitable));
+        proto::CuraEngineMessage outgoing_message;
+        const boost::system::error_code queue_error = co_await send_queue_.asyncReceive(outgoing_message);
         if (queue_error)
         {
             // The queue has been closed, which means we should stop
