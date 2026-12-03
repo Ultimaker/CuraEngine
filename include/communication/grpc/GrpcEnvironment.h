@@ -4,10 +4,9 @@
 #pragma once
 
 #include <cstddef>
+#include <grpcpp/grpcpp.h>
 #include <optional>
 #include <string>
-
-#include <grpcpp/grpcpp.h>
 
 namespace curaengine::communication::grpc::environment
 {
