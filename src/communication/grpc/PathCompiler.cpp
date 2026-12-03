@@ -75,8 +75,7 @@ void PathCompiler::flushPathSegments()
 
     const auto pack_data = []<typename T>(std::vector<T>& data_vector) -> std::string
     {
-        std::string string_data;
-        string_data.append(reinterpret_cast<const char*>(data_vector.data()), data_vector.size() * sizeof(T));
+        std::string string_data(reinterpret_cast<const char*>(data_vector.data()), data_vector.size() * sizeof(T));
         data_vector.clear();
         return string_data;
     };
