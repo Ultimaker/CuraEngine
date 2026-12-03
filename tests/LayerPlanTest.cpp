@@ -11,6 +11,7 @@
 #include "RetractionConfig.h"
 #include "Slice.h"
 #include "SliceDataStorage.h"
+#include "SliceMeshStorage.h"
 #include "routing/Comb.h"
 #include "routing/NozzleTempInsert.h"
 #include "types/Coord_t.h"
@@ -237,7 +238,54 @@ public:
     {
         delete storage;
     }
+
+    /*! Prepare adjacent skin and infill regions for Within Infill comb-boundary tests. */
+    void setUpInfillCombingBoundaryScene()
+    {
+        settings->add("retraction_combing", "infill");
+        settings->add("retraction_combing_avoid_distance", "1");
+        settings->add("machine_nozzle_size", "0.4");
+        settings->add("cutting_mesh", "false");
+        settings->add("anti_overhang_mesh", "false");
+        settings->add("infill_mesh", "false");
+        mesh.settings_.setParent(settings);
+
+        auto slice_mesh = std::make_shared<SliceMeshStorage>(&mesh, 101);
+        SliceLayerPart part;
+        part.infill_area.emplace_back();
+        part.infill_area.back().emplace_back(mmToInt(5), 0);
+        part.infill_area.back().emplace_back(mmToInt(10), 0);
+        part.infill_area.back().emplace_back(mmToInt(10), mmToInt(10));
+        part.infill_area.back().emplace_back(mmToInt(5), mmToInt(10));
+        part.skin_parts.emplace_back();
+        part.skin_parts.back().outline.emplace_back();
+        part.skin_parts.back().outline.back().emplace_back(0, 0);
+        part.skin_parts.back().outline.back().emplace_back(mmToInt(5), 0);
+        part.skin_parts.back().outline.back().emplace_back(mmToInt(5), mmToInt(10));
+        part.skin_parts.back().outline.back().emplace_back(0, mmToInt(10));
+        slice_mesh->layers[100].parts.push_back(std::move(part));
+        storage->meshes.push_back(std::move(slice_mesh));
+    }
 };
+
+TEST_F(LayerPlanTest, WithinInfillMinimumBoundaryPreservesInfillArea)
+{
+    setUpInfillCombingBoundaryScene();
+
+    const Shape boundary = layer_plan.computeCombBoundary(LayerPlan::CombBoundary::Minimum);
+
+    EXPECT_TRUE(boundary.inside(Point2LL(mmToInt(5.5), mmToInt(5)))) << "The minimum boundary must preserve infill near the skin edge as a fallback.";
+}
+
+TEST_F(LayerPlanTest, WithinInfillPreferredBoundaryAvoidsSkinEdge)
+{
+    setUpInfillCombingBoundaryScene();
+
+    const Shape boundary = layer_plan.computeCombBoundary(LayerPlan::CombBoundary::Preferred);
+
+    EXPECT_FALSE(boundary.inside(Point2LL(mmToInt(5.5), mmToInt(5)))) << "The preferred boundary must avoid the configured 1 mm around the skin edge.";
+    EXPECT_TRUE(boundary.inside(Point2LL(mmToInt(6.5), mmToInt(5)))) << "The preferred boundary must retain infill beyond the configured clearance.";
+}
 
 // Test all combinations of these settings in parameterised tests.
 std::vector<std::string> retraction_enable = { "false", "true" };
