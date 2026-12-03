@@ -255,7 +255,7 @@ Shape LayerPlan::computeCombBoundary(const CombBoundary boundary_type)
                     if (combing_mode == CombingMode::Infill)
                     {
                         part_combing_boundary = part.infill_area;
-                        if (boundary_type == CombBoundary::PREFERRED)
+                        if (boundary_type == CombBoundary::Preferred)
                         {
                             Shape skin_area;
                             for (const SkinPart& skin_part : part.skin_parts)
