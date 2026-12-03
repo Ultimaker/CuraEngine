@@ -708,8 +708,8 @@ TEST(NozzleTempInsertTest, SortNozzleTempInsterts)
 
 /*!
  * A mesh-less travel after a mid-layer tool change must use the extruder that
- * is active after the switch. The mesh printed before the switch keeps the
- * previous extruder's retraction.
+ * is active after the switch. The first hopped travel keeps the switch hop,
+ * and subsequent travels use the active extruder's regular hop.
  */
 TEST_F(LayerPlanTest, TravelRetractionUsesActiveExtruderAfterToolChange)
 {
@@ -762,10 +762,10 @@ TEST_F(LayerPlanTest, TravelRetractionUsesActiveExtruderAfterToolChange)
     settings->add("coasting_enable", "false");
     settings->add("machine_nozzle_temp_enabled", "false");
     settings->add("retraction_enable", "true");
-    settings->add("retraction_hop_enabled", "false");
+    settings->add("retraction_hop_enabled", "true");
     settings->add("retract_at_layer_change", "false");
     settings->add("magic_spiralize", "false");
-    settings->add("retraction_hop_after_extruder_switch", "false");
+    settings->add("retraction_hop_after_extruder_switch", "true");
     settings->add("machine_extruder_end_code", "");
     settings->add("machine_extruder_end_code_duration", "0");
     settings->add("machine_extruder_prestart_code", "");
@@ -795,6 +795,9 @@ TEST_F(LayerPlanTest, TravelRetractionUsesActiveExtruderAfterToolChange)
     };
     configure_extruder(storage->retraction_wipe_config_per_extruder[0], 3.0, 40.0);
     configure_extruder(storage->retraction_wipe_config_per_extruder[1], 10.0, 25.0);
+    storage->retraction_wipe_config_per_extruder[0].retraction_hop_after_extruder_switch = true;
+    storage->retraction_wipe_config_per_extruder[0].extruder_switch_retraction_config.zHop = mmToInt(2.0);
+    storage->retraction_wipe_config_per_extruder[1].retraction_config.zHop = mmToInt(0.2);
 
     mesh.settings_.setParent(settings);
     mesh.settings_.add("extruder_nr", "0");
@@ -808,7 +811,8 @@ TEST_F(LayerPlanTest, TravelRetractionUsesActiveExtruderAfterToolChange)
     layer_plan.addTravel(Point2LL(mmToInt(10), 0));
     ASSERT_TRUE(layer_plan.setExtruder(1));
     layer_plan.setMesh(nullptr);
-    layer_plan.addTravel(Point2LL(mmToInt(30), 0));
+    layer_plan.addTravel(Point2LL(mmToInt(30), mmToInt(5)));
+    layer_plan.addTravel(Point2LL(mmToInt(40), mmToInt(5)));
 
     auto communication = std::make_shared<testing::NiceMock<MockCommunication>>();
     Application::getInstance().communication_ = communication;
@@ -833,6 +837,15 @@ TEST_F(LayerPlanTest, TravelRetractionUsesActiveExtruderAfterToolChange)
     EXPECT_NE(after_switch.find("E-10"), std::string::npos) << after_switch;
     EXPECT_EQ(after_switch.find("F2400"), std::string::npos) << after_switch;
     EXPECT_EQ(after_switch.find("E-3"), std::string::npos) << after_switch;
+
+    const auto first_travel = after_switch.find(" X30 Y5\n");
+    ASSERT_NE(first_travel, std::string::npos) << after_switch;
+    const auto second_travel = after_switch.find(" X40 Y5\n", first_travel);
+    ASSERT_NE(second_travel, std::string::npos) << after_switch;
+    const auto before_first_travel = after_switch.substr(0, first_travel);
+    EXPECT_THAT(before_first_travel, testing::HasSubstr(" Z12\n"));
+    EXPECT_THAT(before_first_travel, testing::Not(testing::HasSubstr(" Z10.2\n")));
+    EXPECT_THAT(after_switch.substr(first_travel, second_travel - first_travel), testing::HasSubstr(" Z10.2\n"));
 }
 
 } // namespace curaengine
