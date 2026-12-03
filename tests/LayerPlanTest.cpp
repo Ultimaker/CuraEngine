@@ -278,6 +278,7 @@ public:
         Application::getInstance().communication_ = std::make_shared<MockCommunication>();
 
         GCodeExport gcode;
+        gcode.current_e_offset_ = 0.0;
         gcode.setZ(layer_plan.z_);
         gcode.writeTravel(gcode.getPositionXY(), settings->get<Velocity>("speed_z_hop"));
         layer_plan.writeGCode(gcode);
