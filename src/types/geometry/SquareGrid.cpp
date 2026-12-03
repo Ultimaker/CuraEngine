@@ -3,6 +3,8 @@
 
 #include "types/geometry/SquareGrid.h"
 
+#include <cassert>
+
 #include "utils/linear_alg_2d.h"
 
 namespace curaengine::types::geometry
