@@ -7,17 +7,22 @@
 
 #include <gtest/gtest.h>
 
-#include "BeadingStrategy/BeadingStrategyFactory.h"
-#include "geometry/MendedShape.h"
-#include "geometry/Point2LL.h"
-#include "geometry/Shape.h"
-#include "settings/Settings.h"
-#include "utils/Coord_t.h"
-#include "utils/section_type.h"
+#include "Settings.h"
+#include "types/Coord_t.h"
+#include "types/SectionType.h"
+#include "types/geometry/MendedShape.h"
+#include "types/geometry/Point2LL.h"
+#include "types/geometry/Shape.h"
+#include "utils/beading_strategy_factory.h"
 
 // NOLINTBEGIN(*-magic-numbers)
-namespace cura
+namespace curaengine
 {
+using namespace arachne;
+using namespace beading_strategy;
+using namespace types::geometry;
+using namespace types;
+
 
 /*!
  * Exposes the protected central-edge filter and replaces the Voronoi graph with a hand-built one.
@@ -29,7 +34,7 @@ class FilterCentralProbe : public SkeletalTrapezoidation
 {
 public:
     FilterCentralProbe(const BeadingStrategy& strategy, const Settings& settings, const Shape& outline)
-        : SkeletalTrapezoidation(MendedShape(&settings, SectionType::WALL, &outline), strategy, AngleRadians(0.5), 200, 1000, 0, 400, 0, SectionType::WALL)
+        : SkeletalTrapezoidation(MendedShape(&settings, SectionType::Wall, &outline), strategy, AngleRadians(0.5), 200, 1000, 0, 400, 0, SectionType::Wall)
     {
         graph_.edges_.clear();
         graph_.nodes_.clear();
@@ -80,7 +85,7 @@ class FilterCentralTest : public testing::Test
 public:
     Settings settings_;
     Shape outline_;
-    BeadingStrategyPtr strategy_{ BeadingStrategyFactory::makeStrategy() };
+    BeadingStrategyPtr strategy_{ utils::beading_strategy_factory::makeStrategy() };
     std::unique_ptr<FilterCentralProbe> probe_;
 
     FilterCentralTest()
@@ -98,9 +103,9 @@ public:
 
         outline_.emplace_back();
         outline_.back().emplace_back(0, 0);
-        outline_.back().emplace_back(MM2INT(20), 0);
-        outline_.back().emplace_back(MM2INT(20), MM2INT(20));
-        outline_.back().emplace_back(0, MM2INT(20));
+        outline_.back().emplace_back(mmToInt(20), 0);
+        outline_.back().emplace_back(mmToInt(20), mmToInt(20));
+        outline_.back().emplace_back(0, mmToInt(20));
 
         probe_ = std::make_unique<FilterCentralProbe>(*strategy_, settings_, outline_);
     }
@@ -164,5 +169,5 @@ TEST_F(FilterCentralTest, KeepsShortCentralEdgeThatArrivesAtAStrictLocalMaximum)
     EXPECT_TRUE(isCentral(tip_to_peak->twin_));
 }
 
-} // namespace cura
+} // namespace curaengine
 // NOLINTEND(*-magic-numbers)
