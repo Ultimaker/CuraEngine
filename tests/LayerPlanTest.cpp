@@ -13,6 +13,7 @@
 #include "RetractionConfig.h"
 #include "Slice.h"
 #include "SliceDataStorage.h"
+#include "SliceMeshStorage.h"
 #include "arcus/MockCommunication.h"
 #include "gcode/GCodeExport.h"
 #include "gcode/GCodePart.h"
