@@ -41,6 +41,8 @@
 #include "routing/Comb.h"
 #include "routing/CombPaths.h"
 #include "types/CombingMode.h"
+#include "types/Duration.h"
+#include "types/EGCodeFlavor.h"
 #include "types/Ratio.h"
 #include "types/SectionType.h"
 #include "types/geometry/ClosedLinesSet.h"
@@ -4201,12 +4203,39 @@ void LayerPlan::writeGCode(GCodeExport& gcode)
             const RetractionAndWipeConfig& actual_retraction_config
                 = current_mesh ? current_mesh->retraction_wipe_config : storage_.retraction_wipe_config_per_extruder[gcode.getExtruderNr()];
             gcode.writeRetraction(actual_retraction_config.retraction_config);
+            Duration cool_lift_travel_time{ 0.0 };
             if (extruder_plan_idx == extruder_plans_.size() - 1 || ! extruder.settings_.get<bool>("machine_extruder_end_pos_abs"))
             { // only do the z-hop if it's the last extruder plan; otherwise it's already at the switching bay area
                 // or do it anyway when we switch extruder in-place
-                gcode.writeZhopStart(mmToInt(3.0));
+                constexpr coord_t hop_height = mmToInt(3.0);
+                const coord_t hop_start_z = gcode.getPositionZ();
+                gcode.writeZhopStart(hop_height);
+                const Velocity hop_speed = extruder.settings_.get<Velocity>("speed_z_hop");
+                if (hop_speed > 0.0)
+                {
+                    const coord_t ascent_distance = std::max<coord_t>(0, gcode.getPositionZ() - hop_start_z);
+                    cool_lift_travel_time = Duration(intToMm(ascent_distance) / static_cast<double>(hop_speed));
+
+                    // An empty next layer leaves the return unbounded. BFB can descend at extrusion speed.
+                    if (next_layer_hop_return_ && gcode.getFlavor() != EGCodeFlavor::Bfb)
+                    {
+                        Velocity fastest_return_speed = std::max(hop_speed, next_layer_hop_return_->fastest_speed);
+                        const auto& extruders = Application::getInstance().current_slice_->scene.extruders;
+                        for (size_t next_idx = extruder_plan_idx + 1; next_idx < extruder_plans_.size(); ++next_idx)
+                        {
+                            fastest_return_speed = std::max(fastest_return_speed, extruders[extruder_plans_[next_idx].extruder_nr_].settings_.get<Velocity>("speed_z_hop"));
+                        }
+
+                        const coord_t return_distance = hop_height - std::clamp(next_layer_hop_return_->z - z_, coord_t{ 0 }, hop_height);
+                        cool_lift_travel_time += Duration(intToMm(return_distance) / static_cast<double>(fastest_return_speed));
+                    }
+                }
             }
-            gcode.writeDelay(extruder_plan.extra_time_);
+            const Duration remaining_dwell = Duration(extruder_plan.extra_time_) - cool_lift_travel_time;
+            if (remaining_dwell > 0.0)
+            {
+                gcode.writeDelay(remaining_dwell);
+            }
         }
 
         extruder_plan.handleAllRemainingInserts(gcode);

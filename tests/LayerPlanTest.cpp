@@ -4,6 +4,7 @@
 #include "LayerPlan.h"
 
 #include <algorithm>
+#include <sstream>
 
 #include <gtest/gtest.h>
 
@@ -11,13 +12,18 @@
 #include "RetractionConfig.h"
 #include "Slice.h"
 #include "SliceDataStorage.h"
+#include "arcus/MockCommunication.h"
+#include "gcode/GCodeExport.h"
+#include "gcode/GCodePart.h"
 #include "routing/Comb.h"
 #include "routing/NozzleTempInsert.h"
 #include "types/Coord_t.h"
+#include "types/Duration.h"
 
 // NOLINTBEGIN(*-magic-numbers)
 namespace curaengine
 {
+using namespace gcode;
 using namespace types::geometry;
 using namespace routing;
 using namespace types;
@@ -236,6 +242,59 @@ public:
     void TearDown() override
     {
         delete storage;
+    }
+
+    /*!
+     * Write one extruder plan whose only cooling action is cool_lift_head.
+     * \param extra_time Pause still required after slowing down, in seconds.
+     * \param hop_speed_mm_per_s Commanded Z hop speed.
+     * \param next_hop_speed_mm_per_s Fastest possible return speed on the next layer, if known.
+     * \param flavor G-code flavor to generate.
+     * \return G-code produced for that plan.
+     */
+    std::string
+        writeCoolLiftHead(const double extra_time, const char* hop_speed_mm_per_s, const double next_hop_speed_mm_per_s = 0.0, const EGCodeFlavor flavor = EGCodeFlavor::Marlin)
+    {
+        settings->add("flow_rate_max_extrusion_offset", "0");
+        settings->add("flow_rate_extrusion_offset_factor", "0");
+        settings->add("build_volume_fan_nr", "0");
+        settings->add("acceleration_enabled", "false");
+        settings->add("acceleration_travel_enabled", "false");
+        settings->add("jerk_enabled", "false");
+        settings->add("jerk_travel_enabled", "false");
+        settings->add("coasting_enable", "false");
+        settings->add("retract_at_layer_change", "false");
+        settings->add("cool_lift_head", "true");
+        settings->add("machine_extruder_end_pos_abs", "false");
+        settings->add("speed_z_hop", hop_speed_mm_per_s);
+        Settings& scene_settings = Application::getInstance().current_slice_->scene.settings;
+        scene_settings.add("cool_during_extruder_switch", "unchanged");
+        scene_settings.add("machine_scale_fan_speed_zero_to_one", "false");
+
+        storage->retraction_wipe_config_per_extruder[0].wipe_config.clean_between_layers = false;
+        storage->retraction_wipe_config_per_extruder[0].retraction_config.distance = 0;
+        layer_plan.extruder_plans_[0].extra_time_ = extra_time;
+        if (next_hop_speed_mm_per_s > 0.0)
+        {
+            layer_plan.next_layer_hop_return_ = LayerPlan::NextLayerHopReturn{ Velocity(next_hop_speed_mm_per_s), layer_plan.z_ + mmToInt(0.1) };
+        }
+
+        Application::getInstance().communication_ = std::make_shared<MockCommunication>();
+
+        GCodeExport gcode;
+        gcode.setFlavor(flavor);
+        gcode.setFilamentDiameter(0, mmToInt(2.85));
+        gcode.current_e_offset_ = 0.0;
+        gcode.setZ(layer_plan.z_);
+        gcode.writeTravel(gcode.getPositionXY(), settings->get<Velocity>("speed_z_hop"));
+        layer_plan.writeGCode(gcode);
+
+        std::stringstream written;
+        for (const std::shared_ptr<GCodePart>& part : gcode.gcode_parts_)
+        {
+            written << part->str();
+        }
+        return written.str();
     }
 };
 
@@ -676,6 +735,83 @@ TEST_F(OverhangSpeedTest, SpeedFactorSplitAtOverhangBoundary)
 
     EXPECT_TRUE(found_full_speed)    << "Segment inside supported region should have full speed";
     EXPECT_TRUE(found_reduced_speed) << "Segment crossing into overhang should have reduced speed";
+}
+
+TEST_F(LayerPlanTest, CoolLiftHeadDwellSubtractsRoundTripHopTime)
+{
+    // 3 mm up and 2.9 mm down at 10 mm/s leaves 4.41 s of a 5 s pause.
+    const std::string gcode = writeCoolLiftHead(5.0, "10", 10.0);
+    const size_t dwell_pos = gcode.find("G4 P");
+
+    const size_t layer_z = gcode.find(" Z10\n");
+    ASSERT_NE(layer_z, std::string::npos) << gcode;
+    EXPECT_NE(gcode.find("G1 Z13\n", layer_z), std::string::npos) << gcode;
+    ASSERT_NE(dwell_pos, std::string::npos) << gcode;
+    EXPECT_NEAR(std::stoi(gcode.substr(dwell_pos + 4)), 4410, 1) << gcode;
+}
+
+TEST_F(LayerPlanTest, CoolLiftHeadSkipsDwellWhenHopCoversExtraTime)
+{
+    // At 10 mm/s the bounded round trip takes 0.59 s, covering the 0.4 s pause.
+    const std::string gcode = writeCoolLiftHead(0.4, "10", 10.0);
+
+    const size_t layer_z = gcode.find(" Z10\n");
+    ASSERT_NE(layer_z, std::string::npos) << gcode;
+    EXPECT_NE(gcode.find("G1 Z13\n", layer_z), std::string::npos) << gcode;
+    EXPECT_EQ(gcode.find("G4 "), std::string::npos) << gcode;
+}
+
+TEST_F(LayerPlanTest, CoolLiftHeadAccountsForFasterNextExtruderReturn)
+{
+    // The next layer is 0.1 mm higher and its extruder can return the hop at 100 mm/s.
+    // Only 0.3 s of ascent and at least 0.029 s of descent can count toward the pause.
+    const std::string gcode = writeCoolLiftHead(0.5, "10", 100.0);
+    const size_t dwell_pos = gcode.find("G4 P");
+
+    const size_t layer_z = gcode.find(" Z10\n");
+    ASSERT_NE(layer_z, std::string::npos) << gcode;
+    EXPECT_NE(gcode.find("G1 Z13\n", layer_z), std::string::npos) << gcode;
+    ASSERT_NE(dwell_pos, std::string::npos) << gcode;
+    EXPECT_NEAR(std::stoi(gcode.substr(dwell_pos + 4)), 171, 1) << gcode;
+}
+
+TEST_F(LayerPlanTest, CoolLiftHeadCreditsOnlyAscentWithoutReturnBound)
+{
+    // An empty successor supplies no return bound. The 3 mm lift at 8 mm/s leaves 125 ms.
+    const std::string gcode = writeCoolLiftHead(0.5, "8");
+
+    EXPECT_NE(gcode.find("G1 Z13\n"), std::string::npos) << gcode;
+    EXPECT_NE(gcode.find("G4 P125\n"), std::string::npos) << gcode;
+}
+
+TEST_F(LayerPlanTest, CoolLiftHeadMeasuresAscentFromSpiralizedEndpoint)
+{
+    const GCodePathConfig config{
+        .type = PrintFeatureType::OuterWall,
+        .line_width = mmToInt(0.4),
+        .layer_thickness = mmToInt(0.1),
+        .flow = 1.0_r,
+        .speed_derivatives = SpeedDerivatives{ Velocity{ 50.0 }, Acceleration{ 1000.0 }, Velocity{ 10.0 } },
+    };
+    constexpr bool spiralize = true;
+    layer_plan.addExtrusionMove(Point3LL(mmToInt(10), 0, 0), config, SpaceFillType::Lines, 1.0_r, 1.0_r, spiralize);
+
+    // The spiral ends at 10.1 mm. Moving to 13 mm at 8 mm/s leaves 137.5 ms.
+    const std::string gcode = writeCoolLiftHead(0.5, "8");
+
+    const size_t spiral_end = gcode.find(" Z10.1 ");
+    ASSERT_NE(spiral_end, std::string::npos) << gcode;
+    EXPECT_NE(gcode.find("G1 F480 Z13\n", spiral_end), std::string::npos) << gcode;
+    EXPECT_NE(gcode.find("G4 P137\n"), std::string::npos) << gcode;
+}
+
+TEST_F(LayerPlanTest, CoolLiftHeadCreditsOnlyAscentForBfb)
+{
+    // The BFB extrusion move can return at its own feedrate, so only the lift counts.
+    const std::string gcode = writeCoolLiftHead(0.5, "8", 8.0, EGCodeFlavor::Bfb);
+
+    EXPECT_NE(gcode.find("G1 F480 Z13\n"), std::string::npos) << gcode;
+    EXPECT_NE(gcode.find("G4 P125\n"), std::string::npos) << gcode;
 }
 
 TEST(NozzleTempInsertTest, SortNozzleTempInsterts)
