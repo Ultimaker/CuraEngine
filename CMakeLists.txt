@@ -42,6 +42,7 @@ if (${ENABLE_GRPC_COMMUNICATION})
 
     list(APPEND engine_GRPC_COMMUNICATION_SRCS
             src/communication/grpc/GrpcCommunication.cpp
+            src/communication/grpc/GrpcEnvironment.cpp
             src/communication/grpc/GrpcTransport.cpp
             src/communication/grpc/PathCompiler.cpp)
 endif ()

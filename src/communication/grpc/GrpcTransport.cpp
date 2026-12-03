@@ -18,6 +18,7 @@
 #include <boost/asio/use_future.hpp>
 #include <spdlog/spdlog.h>
 
+#include "communication/grpc/GrpcEnvironment.h"
 #include "types/LayerIndex.h"
 
 
@@ -31,8 +32,8 @@ namespace curaengine::communication::grpc
 GrpcTransport::GrpcTransport(const std::string& endpoint, const ::grpc::ChannelArguments& arguments)
     : channel_(::grpc::CreateCustomChannel(endpoint, ::grpc::InsecureChannelCredentials(), arguments))
     , stub_(proto::CuraEngineCommunication::NewStub(channel_))
-    , send_queue_(grpc_context_.get_executor(), send_queue_buffer_size)
-    , receive_queue_(grpc_context_.get_executor(), receive_queue_buffer_size)
+    , send_queue_(grpc_context_.get_executor(), environment::getQueueSize(environment::send_queue_size_variable, default_send_queue_buffer_size))
+    , receive_queue_(grpc_context_.get_executor(), environment::getQueueSize(environment::receive_queue_size_variable, default_receive_queue_buffer_size))
 {
 }
 

@@ -61,8 +61,9 @@ private:
 
     // The queues are asynchronous producer/consumer queues. If their buffer happen to be full, they will block until the message can be finally added,
     // so there is no data loss anyway, but the buffer size should be fine-tuned to be large enough to allow a smooth messages stream without overwhelming the memory.
-    static constexpr size_t send_queue_buffer_size = 8; // Sent messages can take a large amount of memory, and sending them is very fast, so we keep the buffer size very low.
-    static constexpr size_t receive_queue_buffer_size = 2; // Received messages can be huge (contain a whole 3D model), so keep the buffer even smaller.
+    // Those are the default sizes, which can be overridden using the CURA_GRPC_SEND_QUEUE_SIZE and CURA_GRPC_RECEIVE_QUEUE_SIZE environment variables.
+    static constexpr size_t default_send_queue_buffer_size = 8; // Sent messages can take a large amount of memory, and sending them is very fast, so we keep the buffer size very low.
+    static constexpr size_t default_receive_queue_buffer_size = 2; // Received messages can be huge (contain a whole 3D model), so keep the buffer even smaller.
 
     /*!
      * Stops all the communication immediately: cancels the pending gRPC operations and closes the queues, which unblocks any caller of sendMessage() and takeNextMessage().

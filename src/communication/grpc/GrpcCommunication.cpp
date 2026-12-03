@@ -30,6 +30,7 @@
 #include "FffProcessor.h"
 #include "PrintFeatureType.h"
 #include "Slice.h"
+#include "communication/grpc/GrpcEnvironment.h"
 #include "communication/grpc/GrpcTransport.h"
 #include "communication/grpc/PathCompiler.h"
 #include "communication/grpc/SliceDataStruct.h"
@@ -67,6 +68,7 @@ bool GrpcCommunication::connect(const std::string& endpoint)
     constexpr int max_message_size = 500 * 1024 * 1024;
     arguments.SetMaxReceiveMessageSize(max_message_size);
     arguments.SetMaxSendMessageSize(max_message_size);
+    environment::applyChannelArguments(arguments); // Allow to override the settings, to fine-tune the transport
     grpc_transport_ = std::make_unique<GrpcTransport>(endpoint, arguments);
 
     if (! grpc_transport_->connect())
