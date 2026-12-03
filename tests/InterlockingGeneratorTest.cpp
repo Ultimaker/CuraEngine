@@ -1,6 +1,8 @@
 // Copyright (c) 2026 UltiMaker
 // CuraEngine is released under the terms of the AGPLv3 or higher.
 
+#include "interlocking/InterlockingGenerator.h"
+
 #include <cmath>
 #include <vector>
 
@@ -8,15 +10,20 @@
 
 #include "Application.h"
 #include "ExtruderTrain.h"
-#include "InterlockingGenerator.h"
+#include "Mesh.h"
 #include "Slice.h"
-#include "geometry/Shape.h"
-#include "mesh.h"
-#include "slicer.h"
-#include "utils/Coord_t.h"
+#include "Slicer.h"
+#include "SlicerLayer.h"
+#include "types/Coord_t.h"
+#include "types/SlicingTolerance.h"
+#include "types/geometry/Shape.h"
 
-namespace cura
+namespace curaengine
 {
+using namespace interlocking;
+using namespace types::geometry;
+using namespace types;
+
 
 namespace
 {
@@ -122,8 +129,8 @@ protected:
 
         const coord_t layer_thickness = scene.settings.get<coord_t>("layer_height");
         const coord_t initial_layer_thickness = scene.settings.get<coord_t>("layer_height_0");
-        Slicer slicer_a(&mesh_a, layer_thickness, 1, false, nullptr, SlicingTolerance::MIDDLE, initial_layer_thickness);
-        Slicer slicer_b(&mesh_b, layer_thickness, 1, false, nullptr, SlicingTolerance::MIDDLE, initial_layer_thickness);
+        Slicer slicer_a(&mesh_a, layer_thickness, 1, false, nullptr, SlicingTolerance::Middle, initial_layer_thickness);
+        Slicer slicer_b(&mesh_b, layer_thickness, 1, false, nullptr, SlicingTolerance::Middle, initial_layer_thickness);
 
         ASSERT_EQ(slicer_a.layers.size(), 1u);
         ASSERT_EQ(slicer_b.layers.size(), 1u);
@@ -170,4 +177,4 @@ TEST_F(InterlockingGeneratorTest, DeeperInterfaceThanAvoidanceDoesNotCrash)
     expectInterlocking("4", "2", false);
 }
 
-} // namespace cura
+} // namespace curaengine
