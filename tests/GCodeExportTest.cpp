@@ -96,6 +96,7 @@ public:
         gcode.setFilamentDiameter(0, mmToInt(2.85));
         gcode.setFlowRateExtrusionSettings(0.0, 0.0);
         gcode.extruder_attr_[0].last_e_value_after_wipe_ = 0.0;
+        gcode.extruder_attr_[0].machine_firmware_retract_ = false;
     }
 };
 // NOLINTEND(misc-non-private-member-variables-in-classes)
