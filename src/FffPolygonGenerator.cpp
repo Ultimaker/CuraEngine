@@ -361,6 +361,11 @@ bool FffPolygonGenerator::sliceModel(MeshGroup* meshgroup, TimeKeeper& timeKeepe
             }
         }
 
+        if (use_variable_layer_heights)
+        {
+            meshStorage.adaptive_initial_bottom_layer_count = meshStorage.getInitialBottomLayerCount();
+        }
+
         delete slicerList[meshIdx];
 
         Progress::messageProgress(Progress::Stage::Parts, meshIdx + 1, slicerList.size());
@@ -562,12 +567,8 @@ void FffPolygonGenerator::processBasicWallsSkinInfill(
 
     // skin & infill
     const Settings& mesh_group_settings = Application::getInstance().current_slice_->scene.current_mesh_group->settings;
-    bool magic_spiralize = mesh_group_settings.get<bool>("magic_spiralize");
-    size_t mesh_max_initial_bottom_layer_count = 0;
-    if (magic_spiralize)
-    {
-        mesh_max_initial_bottom_layer_count = std::max(mesh_max_initial_bottom_layer_count, mesh.settings.get<size_t>("initial_bottom_layers"));
-    }
+    const bool magic_spiralize = mesh_group_settings.get<bool>("magic_spiralize");
+    const size_t initial_bottom_layer_count = magic_spiralize ? mesh.getInitialBottomLayerCount() : 0;
 
     guarded_progress.reset();
     utils::parallel_for<size_t>(
@@ -576,7 +577,7 @@ void FffPolygonGenerator::processBasicWallsSkinInfill(
         [&](size_t layer_number)
         {
             spdlog::debug("Processing skins and infill layer {} of {}", layer_number, mesh.layers.size());
-            if (! magic_spiralize || layer_number < mesh_max_initial_bottom_layer_count) // Only generate up/downskin and infill for the first X layers when spiralize is choosen.
+            if (! magic_spiralize || layer_number < initial_bottom_layer_count) // Only generate up/downskin and infill for the first X layers when spiralize is choosen.
             {
                 processSkinsAndInfill(mesh, layer_number, process_infill);
             }
@@ -764,7 +765,7 @@ void FffPolygonGenerator::processDerivedWallsSkinInfill(SliceMeshStorage& mesh)
 void FffPolygonGenerator::processWalls(SliceMeshStorage& mesh, size_t layer_nr)
 {
     SliceLayer* layer = &mesh.layers[layer_nr];
-    WallsComputation walls_computation(mesh.settings, layer_nr);
+    WallsComputation walls_computation(mesh.settings, layer_nr, mesh.adaptive_initial_bottom_layer_count);
     walls_computation.generateWalls(layer, SectionType::Wall);
 }
 
@@ -837,6 +838,12 @@ void FffPolygonGenerator::removeEmptyFirstLayers(SliceDataStorage& storage, size
             {
                 // transfer initial layer thickness to new initial layer
                 layers[n_empty_first_layers].thickness = layers[0].thickness;
+            }
+            if (mesh.adaptive_initial_bottom_layer_count)
+            {
+                // Walls and skin have already been generated using this boundary.
+                auto& count = *mesh.adaptive_initial_bottom_layer_count;
+                count -= std::min(count, n_empty_first_layers);
             }
             layers.erase(layers.begin(), layers.begin() + n_empty_first_layers);
             for (SliceLayer& layer : layers)

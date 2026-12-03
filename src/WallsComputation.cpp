@@ -29,9 +29,10 @@ using namespace types;
 using namespace utils;
 
 
-WallsComputation::WallsComputation(const Settings& settings, const LayerIndex layer_nr)
+WallsComputation::WallsComputation(const Settings& settings, const LayerIndex layer_nr, const std::optional<size_t> adaptive_initial_bottom_layer_count)
     : settings_(settings)
     , layer_nr_(layer_nr)
+    , adaptive_initial_bottom_layer_count_(adaptive_initial_bottom_layer_count)
 {
 }
 
@@ -52,9 +53,13 @@ void WallsComputation::generateWalls(SliceLayerPart* part, SectionType section_t
     }
 
     const bool spiralize = settings_.get<bool>("magic_spiralize");
+    LayerIndex initial_bottom_layers = 0;
+    if (spiralize)
+    {
+        initial_bottom_layers = adaptive_initial_bottom_layer_count_ ? *adaptive_initial_bottom_layer_count_ : settings_.get<size_t>("initial_bottom_layers");
+    }
     const size_t alternate = ((layer_nr_ % 2) + 2) % 2;
-    if (spiralize && layer_nr_ < LayerIndex(settings_.get<size_t>("initial_bottom_layers"))
-        && alternate == 1) // Add extra insets every 2 layers when spiralizing. This makes bottoms of cups watertight.
+    if (spiralize && layer_nr_ < initial_bottom_layers && alternate == 1) // Add extra insets every 2 layers when spiralizing. This makes bottoms of cups watertight.
     {
         wall_count += 5;
     }
@@ -79,7 +84,7 @@ void WallsComputation::generateWalls(SliceLayerPart* part, SectionType section_t
         const bool recompute_outline_based_on_outer_wall = (settings_.get<bool>("support_enable") || mesh_group_support_paint) && ! settings_.get<bool>("fill_outline_gaps");
 
         generateSpiralInsets(part, line_width_0, wall_0_inset, recompute_outline_based_on_outer_wall);
-        if (layer_nr_ <= static_cast<LayerIndex>(settings_.get<size_t>("initial_bottom_layers")))
+        if (layer_nr_ <= initial_bottom_layers)
         {
             WallToolPaths wall_tool_paths(part->outline, line_width_0, line_width_x, wall_count, wall_0_inset, wall_x_inset, settings_, layer_nr_, section_type);
             part->wall_toolpaths = wall_tool_paths.getToolPaths();

@@ -30,6 +30,33 @@ SliceMeshStorage::SliceMeshStorage(Mesh* mesh, const size_t slice_layer_count)
     layers.resize(slice_layer_count);
 }
 
+size_t SliceMeshStorage::getInitialBottomLayerCount() const
+{
+    if (adaptive_initial_bottom_layer_count)
+    {
+        return *adaptive_initial_bottom_layer_count;
+    }
+
+    const size_t configured_count = settings.get<size_t>("initial_bottom_layers");
+    if (configured_count == 0 || ! settings.get<bool>("adaptive_layer_height_enabled"))
+    {
+        return configured_count;
+    }
+
+    coord_t remaining = settings.get<coord_t>("bottom_thickness");
+    size_t count = 0;
+    for (const SliceLayer& layer : layers)
+    {
+        if (remaining <= 0)
+        {
+            break;
+        }
+        remaining -= layer.thickness;
+        ++count;
+    }
+    return count;
+}
+
 bool SliceMeshStorage::getExtruderIsUsed(const size_t extruder_nr) const
 {
     if (! is_printed_ || settings.get<bool>("support_mesh"))
@@ -64,7 +91,8 @@ bool SliceMeshStorage::getExtruderIsUsed(const size_t extruder_nr) const
     {
         return true;
     }
-    if ((settings.get<size_t>("top_layers") > 0 || settings.get<size_t>("bottom_layers") > 0) && settings.get<ExtruderTrain&>("top_bottom_extruder_nr").extruder_nr_ == extruder_nr)
+    if ((settings.get<size_t>("top_layers") > 0 || settings.get<size_t>("bottom_layers") > 0 || adaptive_initial_bottom_layer_count.value_or(0) > 0)
+        && settings.get<ExtruderTrain&>("top_bottom_extruder_nr").extruder_nr_ == extruder_nr)
     {
         return true;
     }

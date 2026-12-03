@@ -248,6 +248,48 @@ TEST_F(SkinInfillAreaComputationTest, ThinLayerBelowThickTopDoesNotAddSkin)
     }
 }
 
+TEST_F(SkinInfillAreaComputationTest, AdaptiveThicknessRespectsDisabledSkinCounts)
+{
+    for (const bool initial_cap : { false, true })
+    {
+        Mesh mesh;
+        addSettings(mesh, true, "0", "0", "0.4", "0.4");
+        mesh.settings_.add("initial_bottom_layers", initial_cap ? "2" : "0");
+        SliceMeshStorage storage(&mesh, 12);
+        for (size_t layer = 0; layer < storage.layers.size(); ++layer)
+        {
+            // A gap exposes a downward-facing surface above the initial cap.
+            if (layer == 5)
+            {
+                storage.layers[layer].thickness = mmToInt(0.1);
+            }
+            else
+            {
+                fillLayer(storage.layers[layer], mmToInt(0.1));
+            }
+        }
+
+        generate(storage);
+
+        for (size_t layer = 0; layer < storage.layers.size(); ++layer)
+        {
+            if (layer == 5)
+            {
+                continue;
+            }
+            const SliceLayerPart& part = storage.layers[layer].parts.front();
+            if (initial_cap && layer < 4)
+            {
+                EXPECT_TRUE(isSolidSkin(part)) << "layer " << layer;
+            }
+            else
+            {
+                EXPECT_TRUE(isInfillOnly(part)) << "layer " << layer << ", initial cap " << initial_cap;
+            }
+        }
+    }
+}
+
 TEST_F(SkinInfillAreaComputationTest, ConstantLayerHeightKeepsConfiguredCounts)
 {
     // Thickness settings would imply 8 layers, but adaptive layers are off.

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,7 @@ class SliceMeshStorage
 public:
     Settings& settings;
     std::vector<SliceLayer> layers;
+    std::optional<size_t> adaptive_initial_bottom_layer_count; //!< Bottom cap boundary in the current layer stack.
     std::string mesh_name;
     int mesh_id;
 
@@ -72,6 +74,9 @@ public:
      * layer that contains a part of the mesh.
      */
     SliceMeshStorage(Mesh* mesh, const size_t slice_layer_count);
+
+    /*! Return the first layer above the initial bottom cap. */
+    size_t getInitialBottomLayerCount() const;
 
     /*!
      * \param extruder_nr The extruder for which to check
