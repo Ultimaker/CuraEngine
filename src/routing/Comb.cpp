@@ -104,7 +104,7 @@ bool Comb::calc(
     // A short outside move clear of the model can stay unretracted (e.g. between brim lines).
     // Inside moves still need part classification, since even a short move can leave one part.
     if (! _start_inside && ! _end_inside && types::geometry::shorterThan(end_point - start_point, max_comb_distance_ignored)
-        && ! PolygonUtils::polygonCollidesWithLineSegment(start_point, end_point, getModelBoundaryLocToLine(train)))
+        && ! polygon_utils::polygonCollidesWithLineSegment(start_point, end_point, getModelBoundaryLocToLine(train)))
     {
         return true;
     }

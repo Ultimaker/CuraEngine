@@ -12,6 +12,7 @@
 #include "RetractionConfig.h"
 #include "Slice.h"
 #include "SliceDataStorage.h"
+#include "SliceMeshStorage.h"
 #include "routing/Comb.h"
 #include "routing/NozzleTempInsert.h"
 #include "types/Coord_t.h"
