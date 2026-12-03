@@ -1,18 +1,19 @@
 // Copyright (c) 2026 UltiMaker
 // CuraEngine is released under the terms of the AGPLv3 or higher
 
+#include "SkinInfillAreaComputation.h"
+
 #include <gtest/gtest.h>
 
 #include "Application.h"
 #include "ExtruderTrain.h"
-#include "Slice.h"
-#include "types/geometry/Polygon.h"
 #include "Mesh.h"
-#include "SkinInfillAreaComputation.h"
-#include "SliceMeshStorage.h"
+#include "Slice.h"
 #include "SliceLayer.h"
 #include "SliceLayerPart.h"
+#include "SliceMeshStorage.h"
 #include "types/Coord_t.h"
+#include "types/geometry/Polygon.h"
 
 // NOLINTBEGIN(*-magic-numbers)
 namespace curaengine
@@ -199,9 +200,9 @@ TEST_F(SkinInfillAreaComputationTest, ThinFinalLayerKeepsThePenultimateLayerSoli
     SliceMeshStorage storage(&mesh, 10);
     for (SliceLayer& layer : storage.layers)
     {
-        fillLayer(layer, MM2INT(0.4));
+        fillLayer(layer, mmToInt(0.4));
     }
-    storage.layers.back().thickness = MM2INT(0.1);
+    storage.layers.back().thickness = mmToInt(0.1);
 
     generate(storage);
 
@@ -227,9 +228,9 @@ TEST_F(SkinInfillAreaComputationTest, ThinLayerBelowThickTopDoesNotAddSkin)
     SliceMeshStorage storage(&mesh, 10);
     for (SliceLayer& layer : storage.layers)
     {
-        fillLayer(layer, MM2INT(0.4));
+        fillLayer(layer, mmToInt(0.4));
     }
-    storage.layers[7].thickness = MM2INT(0.1);
+    storage.layers[7].thickness = mmToInt(0.1);
 
     generate(storage);
 
