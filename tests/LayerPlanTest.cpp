@@ -466,10 +466,7 @@ public:
         return layer_plan.addTravel(Point2LL(mmToInt(0.8), 0));
     }
 
-    /*!
-     * Travel 0.5mm inside a single part, still shorter than the nozzle tip.
-     */
-    GCodePath travelShortInsideOnePart()
+    void setUpTravelNearCombBoundary()
     {
         settings->add("retraction_enable", "true");
         settings->add("retraction_combing", "all");
@@ -481,9 +478,10 @@ public:
 
         Shape parts;
         Polygon around_both;
-        around_both.push_back(Point2LL(-mmToInt(2), -mmToInt(2)));
-        around_both.push_back(Point2LL(mmToInt(2), -mmToInt(2)));
-        around_both.push_back(Point2LL(mmToInt(2), mmToInt(2)));
+        // The initial position (0, 0) is close enough to this edge for combing to move it inward.
+        around_both.push_back(Point2LL(-mmToInt(2), -mmToInt(0.02)));
+        around_both.push_back(Point2LL(mmToInt(4), -mmToInt(0.02)));
+        around_both.push_back(Point2LL(mmToInt(4), mmToInt(2)));
         around_both.push_back(Point2LL(-mmToInt(2), mmToInt(2)));
         parts.push_back(around_both);
 
@@ -494,7 +492,7 @@ public:
         delete layer_plan.comb_;
         layer_plan.comb_ = new Comb(*storage, 100, layer_plan.comb_boundary_minimum_, layer_plan.comb_boundary_preferred_, 20, 5000, 10);
 
-        return layer_plan.addTravel(Point2LL(mmToInt(0.5), 0));
+        layer_plan.forceNewPathStart();
     }
 
     GCodePath travelShortOutsideModel(bool crosses_model)
@@ -704,9 +702,30 @@ TEST_F(AddTravelTest, ShortTravelBetweenPartsRetracts)
  */
 TEST_F(AddTravelTest, ShortTravelInsideOnePartDoesNotRetract)
 {
-    const GCodePath result = travelShortInsideOnePart();
+    setUpTravelNearCombBoundary();
+    const GCodePath& result = layer_plan.addTravel(Point2LL(mmToInt(0.5), 0));
 
     EXPECT_FALSE(result.retract) << "A short move that stays inside one part should not retract.";
+}
+
+TEST_F(AddTravelTest, CombingDistanceOverrideKeepsTravelDirect)
+{
+    setUpTravelNearCombBoundary();
+    const Point2LL destination(mmToInt(2.5), 0);
+    const GCodePath& result = layer_plan.addTravel(destination, ForceRetract::Automatic, 0, mmToInt(3));
+
+    EXPECT_EQ(result.points, std::vector<Point3LL>{ Point3LL(destination) });
+    EXPECT_FALSE(result.retract);
+}
+
+TEST_F(AddTravelTest, SamePositionTravelKeepsXYAtCombBoundary)
+{
+    setUpTravelNearCombBoundary();
+    const Point2LL destination = layer_plan.getLastPlannedPositionOrStartingPosition();
+    const GCodePath& result = layer_plan.addTravel(destination);
+
+    EXPECT_EQ(result.points, std::vector<Point3LL>{ Point3LL(destination) });
+    EXPECT_FALSE(result.retract);
 }
 
 TEST_F(AddTravelTest, ShortTravelOutsideModelDoesNotRetract)
