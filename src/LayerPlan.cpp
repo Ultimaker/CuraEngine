@@ -443,26 +443,29 @@ GCodePath& LayerPlan::addTravel(const Point2LL& p, const ForceRetract force_retr
     {
         CombPaths combPaths;
 
-        // Divide by 2 to get the radius
-        // Multiply by 2 because if two lines start and end points places very close then will be applied combing with retractions. (Ex: for brim)
+        // Preserve the threshold rounded to twice the radius in whole microns.
         const coord_t max_distance_ignored = max_distance_ignore_combing.value_or(mesh_or_extruder_settings.get<coord_t>("machine_nozzle_tip_outer_diameter")) / 2 * 2;
+        const Point2LL start = last_planned_position_.value().toPoint2LL();
+        // Height resets and explicitly exempt skin-support travels must keep their original XY route.
+        const bool travel_directly = start == p || (max_distance_ignore_combing && types::geometry::shorterThan(p - start, max_distance_ignored));
 
         bool unretract_before_last_travel_move = false; // Decided when calculating the combing
         bool do_retracted_combing_move = false; // Decided when calculating the combing
         const bool perform_z_hops = mesh_or_extruder_settings.get<bool>("retraction_hop_enabled");
         const bool perform_z_hops_only_when_collides = mesh_or_extruder_settings.get<bool>("retraction_hop_only_when_collides");
-        combed = comb_->calc(
-            perform_z_hops,
-            perform_z_hops_only_when_collides,
-            *extruder,
-            last_planned_position_.value().toPoint2LL(),
-            p,
-            combPaths,
-            was_inside_,
-            is_inside_,
-            max_distance_ignored,
-            unretract_before_last_travel_move,
-            do_retracted_combing_move);
+        combed = travel_directly
+              || comb_->calc(
+                  perform_z_hops,
+                  perform_z_hops_only_when_collides,
+                  *extruder,
+                  start,
+                  p,
+                  combPaths,
+                  was_inside_,
+                  is_inside_,
+                  max_distance_ignored,
+                  unretract_before_last_travel_move,
+                  do_retracted_combing_move);
         if (combed)
         {
             bool retract = path->retract || ((combPaths.size() > 1 || do_retracted_combing_move) && retraction_enable);
