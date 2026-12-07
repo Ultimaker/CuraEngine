@@ -1480,8 +1480,10 @@ std::tuple<size_t, Point2LL> LayerPlan::addSplitWall(
     }
 
     std::optional<coord_t> distance_to_bridge_start; // will be updated before each line is processed
-    const coord_t minimum_split_piece_length = std::max(coord_t(1), static_cast<coord_t>(std::llround(static_cast<double>(nominal_line_width) * static_cast<double>(minimum_split_piece_length_ratio))));
-    const coord_t minimum_split_width_step = std::max(coord_t(1), static_cast<coord_t>(std::llround(static_cast<double>(nominal_line_width) * static_cast<double>(minimum_split_width_step_ratio))));
+    const coord_t minimum_split_piece_length
+        = std::max(coord_t(1), static_cast<coord_t>(std::llround(static_cast<double>(nominal_line_width) * static_cast<double>(minimum_split_piece_length_ratio))));
+    const coord_t minimum_split_width_step
+        = std::max(coord_t(1), static_cast<coord_t>(std::llround(static_cast<double>(nominal_line_width) * static_cast<double>(minimum_split_width_step_ratio))));
     Point2LL p0 = wall.pointAt(start_idx);
     coord_t w0 = wall.lineWidthAt(start_idx);
     bool first_line = ! is_scarf_closure;
@@ -1547,13 +1549,14 @@ std::tuple<size_t, Point2LL> LayerPlan::addSplitWall(
         This results in delta_line_width / 2 * line_length / 2 / 2 * 2 == delta_line_width * line_length / 4.
         */
         const coord_t line_area_deviation = std::abs(delta_line_width) * line_length / 4;
-        const size_t pieces_limit_deviation_total = utils::round_up_divide(line_area_deviation, max_area_deviation); // How many pieces we'd need to stay beneath the max area deviation.
+        const size_t pieces_limit_deviation_total
+            = utils::round_up_divide(line_area_deviation, max_area_deviation); // How many pieces we'd need to stay beneath the max area deviation.
 
         // Splitting further than this gives pieces that are both too short and with too small a width change. Below this, the number of pieces is kept as is.
         const size_t pieces_limit_noticeable = std::max<size_t>(line_length / minimum_split_piece_length, std::abs(delta_line_width) / minimum_split_width_step);
         // If each piece were to be checked on its own deviation, which scales by 1/N^2, this would be the number of pieces required.
-        const size_t pieces_limit_deviation_per_piece = static_cast<size_t>(
-            std::ceil(std::sqrt(static_cast<double>(line_area_deviation) / static_cast<double>(max_area_deviation))));
+        const size_t pieces_limit_deviation_per_piece
+            = static_cast<size_t>(std::ceil(std::sqrt(static_cast<double>(line_area_deviation) / static_cast<double>(max_area_deviation))));
         const size_t pieces_limit_deviation = std::min(pieces_limit_deviation_total, std::max(pieces_limit_deviation_per_piece, pieces_limit_noticeable));
         const size_t pieces_limit_resolution = line_length / max_resolution; // Round down this time, to not exceed the maximum resolution.
         const size_t pieces = std::max(size_t(1), std::min(pieces_limit_deviation, pieces_limit_resolution)); // Resolution overrides deviation, if resolution is a constraint.
