@@ -4,6 +4,7 @@
 #include "LayerPlan.h"
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 #include <optional>
 
@@ -68,6 +69,17 @@ using types::operator""_s;
 
 constexpr int minimum_line_length = 5; // in uM. Generated lines shorter than this may be discarded
 constexpr int minimum_squared_line_length = minimum_line_length * minimum_line_length;
+
+/*
+Limits used when splitting variable-width lines into pieces (see addSplitWall()), expressed relatively to the nominal line width
+so that they scale with the nozzle size.
+Splitting a line into pieces that are both shorter than the minimum piece length and whose width differs from their
+neighbours by less than the minimum width step brings no visible improvement, but floods the motion queue with tiny moves.
+- 5 line widths: pieces at least this long (2 mm for a 0.4 mm line) are not a problem for the motion queue, even at high print speeds.
+- 2.5% of the line width: well below what the extrusion system can reproduce (10 µm for a 0.4 mm line).
+*/
+constexpr Ratio minimum_split_piece_length_ratio = 5.0_r;
+constexpr Ratio minimum_split_width_step_ratio = 0.025_r;
 
 template<typename T>
 size_t point_index(T wall, ptrdiff_t index)
@@ -1468,6 +1480,8 @@ std::tuple<size_t, Point2LL> LayerPlan::addSplitWall(
     }
 
     std::optional<coord_t> distance_to_bridge_start; // will be updated before each line is processed
+    const coord_t minimum_split_piece_length = std::max(coord_t(1), static_cast<coord_t>(std::llround(static_cast<double>(nominal_line_width) * static_cast<double>(minimum_split_piece_length_ratio))));
+    const coord_t minimum_split_width_step = std::max(coord_t(1), static_cast<coord_t>(std::llround(static_cast<double>(nominal_line_width) * static_cast<double>(minimum_split_width_step_ratio))));
     Point2LL p0 = wall.pointAt(start_idx);
     coord_t w0 = wall.lineWidthAt(start_idx);
     bool first_line = ! is_scarf_closure;
@@ -1508,24 +1522,39 @@ std::tuple<size_t, Point2LL> LayerPlan::addSplitWall(
         /*
         If the line has variable width, break it up into pieces with the
         following constraints:
-        - Each piece must be larger than the Maximum Resolution setting.
-        - The difference between the trapezoidal shape of each piece and its
-          averaged rectangular shape may not exceed the Maximum Extrusion
+        - Each piece must be smaller than the Maximum Resolution setting.
+        - The difference between the trapezoidal shape of the line and the
+          rectangular shape of the line may not exceed the Maximum Extrusion
           Area Deviation setting, unless required by the first constraint.
-        Since breaking up a line segment into N equal pieces divides both the
-        length and delta_width by N, each piece's area deviation scales by 1/N^2,
-        so N = ceil(sqrt(line_area_deviation / max_area_deviation)).
+        Since breaking up a line segment into N pieces (each with averaged
+        width) divides the total area deviation by N, we can simply check how many
+        pieces we'd want to get low enough deviation, then check if each piece
+        is not too short at the end.
+        This can lead to a huge number of pieces on long lines with a slight width
+        change, where each piece is both very short and has an insignificant width
+        change compared to its neighbours. This floods the motion queue for no
+        benefit, so in this case only, the number of pieces is reduced.
         */
         const coord_t delta_line_width = w1 - w0;
         const Point2LL line_vector = p1 - p0;
         const coord_t line_length = types::geometry::vSize(line_vector);
         /*
-        Calculate how much the whole line would deviate from the trapezoidal shape if printed at average width:
-        delta_line_width / 2 * line_length / 2 / 2 * 2 == delta_line_width * line_length / 4.
+        Calculate how much the line would deviate from the trapezoidal shape if printed at average width.
+        This formula is:
+        - Half the length times half the delta width, for the rectangular shape of the deviating side.
+        - Half of that because the ideal line width is trapezoidal, making the deviating part triangular.
+        - Double of that because the deviation occurs on both sides of the idealised line width.
+        This results in delta_line_width / 2 * line_length / 2 / 2 * 2 == delta_line_width * line_length / 4.
         */
         const coord_t line_area_deviation = std::abs(delta_line_width) * line_length / 4;
-        const size_t pieces_limit_deviation = static_cast<size_t>(
+        const size_t pieces_limit_deviation_total = utils::round_up_divide(line_area_deviation, max_area_deviation); // How many pieces we'd need to stay beneath the max area deviation.
+
+        // Splitting further than this gives pieces that are both too short and with too small a width change. Below this, the number of pieces is kept as is.
+        const size_t pieces_limit_noticeable = std::max<size_t>(line_length / minimum_split_piece_length, std::abs(delta_line_width) / minimum_split_width_step);
+        // If each piece were to be checked on its own deviation, which scales by 1/N^2, this would be the number of pieces required.
+        const size_t pieces_limit_deviation_per_piece = static_cast<size_t>(
             std::ceil(std::sqrt(static_cast<double>(line_area_deviation) / static_cast<double>(max_area_deviation))));
+        const size_t pieces_limit_deviation = std::min(pieces_limit_deviation_total, std::max(pieces_limit_deviation_per_piece, pieces_limit_noticeable));
         const size_t pieces_limit_resolution = line_length / max_resolution; // Round down this time, to not exceed the maximum resolution.
         const size_t pieces = std::max(size_t(1), std::min(pieces_limit_deviation, pieces_limit_resolution)); // Resolution overrides deviation, if resolution is a constraint.
         const coord_t piece_length = utils::round_divide(line_length, pieces);
