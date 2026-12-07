@@ -15,6 +15,7 @@
 #include <sentry.h>
 #endif
 
+#include <array>
 #include <chrono>
 #include <google/protobuf/message.h>
 #include <unordered_map>
@@ -81,14 +82,14 @@ bool GrpcCommunication::connect(const std::string& endpoint)
 
 void GrpcCommunication::sendGCodePart(const std::string& gcode_part)
 {
-    const std::string message_str = plugins::slots::instance().modify<plugins::v0::SlotID::POSTPROCESS_MODIFY>(gcode_part);
+    std::string message_str = plugins::slots::instance().modify<plugins::v0::SlotID::POSTPROCESS_MODIFY>(gcode_part);
     if (message_str.empty())
     {
         return;
     }
 
     proto::GCodeLayer message;
-    message.set_data(message_str);
+    message.set_data(std::move(message_str));
     grpc_transport_->sendMessage(std::move(message));
 }
 
@@ -405,7 +406,6 @@ void GrpcCommunication::readObjectMessage(const proto::Object& object_message, c
     constexpr size_t bytes_per_face = sizeof(Point3F) * 3; // 3 vectors per face.
     constexpr size_t bytes_per_uv = sizeof(Point2F) * 3; // 3 vectors per face.
     const size_t face_count = object_message.vertices().size() / bytes_per_face;
-    const bool has_valid_uv = object_message.uv_coordinates().size() >= face_count * bytes_per_uv;
 
     if (face_count <= 0)
     {
@@ -426,6 +426,12 @@ void GrpcCommunication::readObjectMessage(const proto::Object& object_message, c
     const ExtruderTrain& extruder = extruders[extruder_nr];
     mesh.settings_.setParent(&extruder.settings_);
 
+    mesh.reserveFaces(face_count);
+    mesh.reserveVertices(face_count / 2 + 1); // The vertices are melded, so in a closed mesh there are roughly half as many of them as faces
+
+    // Read the vertices and UV coordinates directly from the message data, which avoids any intermediate copy
+    const bool has_uv_coordinates = object_message.uv_coordinates().size() >= face_count * bytes_per_uv;
+
     for (size_t face = 0; face < face_count; face++)
     {
         const Point3F* float_vertices = reinterpret_cast<const Point3F*>(object_message.vertices().data() + face * bytes_per_face);
@@ -433,16 +439,15 @@ void GrpcCommunication::readObjectMessage(const proto::Object& object_message, c
                                                 matrix.apply(float_vertices[1].toPoint3d()),
                                                 matrix.apply(float_vertices[2].toPoint3d()) };
 
-        const Point2F* uv_coordinates_data = has_valid_uv ? reinterpret_cast<const Point2F*>(object_message.uv_coordinates().data() + face * bytes_per_uv) : nullptr;
-        std::array<std::optional<Point2F>, 3> uv_coordinates;
-        if (uv_coordinates_data)
+        if (has_uv_coordinates)
         {
-            uv_coordinates[0] = uv_coordinates_data[0];
-            uv_coordinates[1] = uv_coordinates_data[1];
-            uv_coordinates[2] = uv_coordinates_data[2];
+            const Point2F* uv_coordinates = reinterpret_cast<const Point2F*>(object_message.uv_coordinates().data() + face * bytes_per_uv);
+            mesh.addFace(vertices[0], vertices[1], vertices[2], uv_coordinates[0], uv_coordinates[1], uv_coordinates[2]);
         }
-
-        mesh.addFace(vertices[0], vertices[1], vertices[2], uv_coordinates[0], uv_coordinates[1], uv_coordinates[2]);
+        else
+        {
+            mesh.addFace(vertices[0], vertices[1], vertices[2]);
+        }
     }
 
     utils::loadTextureFromString(object_message.texture(), mesh);

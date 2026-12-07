@@ -75,8 +75,7 @@ void PathCompiler::flushPathSegments()
 
     const auto pack_data = []<typename T>(std::vector<T>& data_vector) -> std::string
     {
-        std::string string_data;
-        string_data.append(reinterpret_cast<const char*>(data_vector.data()), data_vector.size() * sizeof(T));
+        std::string string_data(reinterpret_cast<const char*>(data_vector.data()), data_vector.size() * sizeof(T));
         data_vector.clear();
         return string_data;
     };
@@ -86,12 +85,7 @@ void PathCompiler::flushPathSegments()
     path_segment->set_line_width(pack_data(line_widths));
     path_segment->set_line_thickness(pack_data(line_thicknesses));
     path_segment->set_line_feedrate(pack_data(line_velocities));
-
-    for (const uint32_t line_attribute : line_attributes)
-    {
-        path_segment->add_attributes(line_attribute);
-    }
-    line_attributes.clear();
+    path_segment->set_attributes(pack_data(line_attributes));
 }
 
 void PathCompiler::setCurrentPosition(const Point3LL& position)
@@ -136,7 +130,7 @@ void PathCompiler::addLineSegment(
     line_widths.push_back(intToMm(width));
     line_thicknesses.push_back(intToMm(thickness));
     line_velocities.push_back(velocity);
-    line_attributes.push_back(static_cast<uint32_t>(print_attributes.value()));
+    line_attributes.push_back(static_cast<uint8_t>(print_attributes.value()));
 }
 
 } // namespace curaengine::communication::grpc

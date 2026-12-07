@@ -6,8 +6,10 @@
 #include <chrono>
 #include <exception>
 #include <fstream>
+#include <type_traits>
 #include <utility>
 
+#include <boost/asio/as_tuple.hpp>
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/detached.hpp>
 #include <boost/asio/experimental/awaitable_operators.hpp>
@@ -21,6 +23,7 @@
 
 using namespace std::chrono_literals;
 namespace proto = cura::proto;
+namespace ba = boost::asio;
 
 namespace curaengine::communication::grpc
 {
@@ -28,20 +31,20 @@ namespace curaengine::communication::grpc
 GrpcTransport::GrpcTransport(const std::string& endpoint, const ::grpc::ChannelArguments& arguments)
     : channel_(::grpc::CreateCustomChannel(endpoint, ::grpc::InsecureChannelCredentials(), arguments))
     , stub_(proto::CuraEngineCommunication::NewStub(channel_))
-    , send_queue_(grpc_context_.get_executor(), send_channel_buffer_size)
-    , receive_queue_(grpc_context_.get_executor(), receive_channel_buffer_size)
+    , send_queue_(grpc_context_.get_executor(), send_queue_buffer_size)
+    , receive_queue_(grpc_context_.get_executor(), receive_queue_buffer_size)
 {
 }
 
 bool GrpcTransport::connect()
 {
-    bool connected = channel_->WaitForConnected(std::chrono::system_clock::now() + 10s);
+    bool const connected = channel_->WaitForConnected(std::chrono::system_clock::now() + 10s);
     if (connected)
     {
         grpc_thread_ = std::thread(
             [this]
             {
-                boost::asio::co_spawn(grpc_context_, runStream(), boost::asio::detached);
+                ba::co_spawn(grpc_context_, runStream(), ba::detached);
                 grpc_context_.run();
             });
     }
@@ -49,100 +52,124 @@ bool GrpcTransport::connect()
     return connected;
 }
 
-bool GrpcTransport::sendMessage(google::protobuf::Message&& message)
+template<typename Message>
+bool GrpcTransport::sendMessage(Message&& message)
 {
     proto::CuraEngineMessage envelope;
 
-    if (auto* progress = dynamic_cast<proto::Progress*>(&message))
+    if constexpr (std::is_same_v<Message, proto::Progress>)
     {
-        *envelope.mutable_progress() = std::move(*progress);
+        *envelope.mutable_progress() = std::move(message);
     }
-    else if (auto* layer = dynamic_cast<proto::Layer*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::Layer>)
     {
-        *envelope.mutable_layer() = std::move(*layer);
+        *envelope.mutable_layer() = std::move(message);
     }
-    else if (auto* layer = dynamic_cast<proto::LayerOptimized*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::LayerOptimized>)
     {
-        *envelope.mutable_layer_optimized() = std::move(*layer);
+        *envelope.mutable_layer_optimized() = std::move(message);
     }
-    else if (auto* gcode = dynamic_cast<proto::GCodeLayer*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::GCodeLayer>)
     {
-        *envelope.mutable_gcode_layer() = std::move(*gcode);
+        *envelope.mutable_gcode_layer() = std::move(message);
     }
-    else if (auto* uuid = dynamic_cast<proto::SliceUUID*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::SliceUUID>)
     {
-        *envelope.mutable_slice_uuid() = std::move(*uuid);
+        *envelope.mutable_slice_uuid() = std::move(message);
     }
-    else if (auto* estimates = dynamic_cast<proto::PrintTimeMaterialEstimates*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::PrintTimeMaterialEstimates>)
     {
-        *envelope.mutable_print_time_material_estimates() = std::move(*estimates);
+        *envelope.mutable_print_time_material_estimates() = std::move(message);
     }
-    else if (auto* extruder = dynamic_cast<proto::InitialExtruder*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::InitialExtruder>)
     {
-        *envelope.mutable_initial_extruder() = std::move(*extruder);
+        *envelope.mutable_initial_extruder() = std::move(message);
     }
-    else if (auto* finished = dynamic_cast<proto::SlicingFinished*>(&message))
+    else if constexpr (std::is_same_v<Message, proto::SlicingFinished>)
     {
-        *envelope.mutable_slicing_finished() = std::move(*finished);
+        *envelope.mutable_slicing_finished() = std::move(message);
     }
     else
     {
-        spdlog::error("Unsupported Cura gRPC output message type: {}", message.GetTypeName());
-        return false;
+        static_assert(sizeof(Message) == 0, "Unsupported Cura gRPC output message type");
     }
 
     // Push the envelope to the queue and wait until it has been actually added (but not yet written)
-    send_queue_.async_send(boost::system::error_code{}, std::move(envelope), boost::asio::use_future).get();
-
-    return true;
+    return ! send_queue_.send(std::move(envelope));
 }
+
+template bool GrpcTransport::sendMessage<proto::Progress>(proto::Progress&&);
+template bool GrpcTransport::sendMessage<proto::Layer>(proto::Layer&&);
+template bool GrpcTransport::sendMessage<proto::LayerOptimized>(proto::LayerOptimized&&);
+template bool GrpcTransport::sendMessage<proto::GCodeLayer>(proto::GCodeLayer&&);
+template bool GrpcTransport::sendMessage<proto::SliceUUID>(proto::SliceUUID&&);
+template bool GrpcTransport::sendMessage<proto::PrintTimeMaterialEstimates>(proto::PrintTimeMaterialEstimates&&);
+template bool GrpcTransport::sendMessage<proto::InitialExtruder>(proto::InitialExtruder&&);
+template bool GrpcTransport::sendMessage<proto::SlicingFinished>(proto::SlicingFinished&&);
 
 std::optional<proto::CuraClientMessage> GrpcTransport::takeNextMessage()
 {
-    return receive_queue_.async_receive(boost::asio::use_future).get();
+    proto::CuraClientMessage received_message;
+    if (receive_queue_.receive(received_message))
+    {
+        return std::nullopt;
+    }
+
+    return received_message;
 }
 
-boost::asio::awaitable<void> GrpcTransport::handleIncomingMessages(RPC& rpc)
+ba::awaitable<void> GrpcTransport::handleIncomingMessages(RPC& rpc)
 {
-    while (running_)
+    while (true)
     {
-        proto::CuraClientMessage message;
-        if (! co_await rpc.read(message, boost::asio::use_awaitable))
+        proto::CuraClientMessage incoming_message;
+        if (! co_await rpc.read(incoming_message, ba::use_awaitable))
         {
-            if (running_)
+            if (receive_queue_.is_open()) // Means the communication channel was not intentionally closed
             {
                 spdlog::error("Error when reading incoming gRPC message");
             }
+            shutdown();
             co_return;
         }
 
-        co_await receive_queue_.async_send(boost::system::error_code{}, std::move(message), boost::asio::use_awaitable);
+        const boost::system::error_code queue_error = co_await receive_queue_.asyncSend(std::move(incoming_message));
+        if (queue_error)
+        {
+            // The queue has been closed, which means we should stop
+            co_return;
+        }
     }
 }
 
-boost::asio::awaitable<void> GrpcTransport::handleSendingMessages(RPC& rpc)
+ba::awaitable<void> GrpcTransport::handleSendingMessages(RPC& rpc)
 {
-    while (running_)
+    while (true)
     {
-        std::optional<proto::CuraEngineMessage> message = co_await send_queue_.async_receive(boost::asio::use_awaitable);
-        if (! message.has_value())
+        proto::CuraEngineMessage outgoing_message;
+        const boost::system::error_code queue_error = co_await send_queue_.asyncReceive(outgoing_message);
+        if (queue_error)
         {
-            // Empty message means we should stop
+            // The queue has been closed, which means we should stop
             co_return;
         }
 
-        if (! co_await rpc.write(*message, boost::asio::use_awaitable))
+        if (! co_await rpc.write(outgoing_message, ba::use_awaitable))
         {
-            spdlog::error("Error when sending gRPC message");
+            if (send_queue_.is_open()) // Means the communication channel was not intentionally closed
+            {
+                spdlog::error("Error when sending gRPC message");
+            }
+            shutdown();
             co_return;
         }
     }
 }
 
-boost::asio::awaitable<void> GrpcTransport::runStream()
+ba::awaitable<void> GrpcTransport::runStream()
 {
-    using boost::asio::use_awaitable;
-    using namespace boost::asio::experimental::awaitable_operators;
+    using ba::use_awaitable;
+    using namespace ba::experimental::awaitable_operators;
 
     RPC rpc{ grpc_context_ };
     {
@@ -153,11 +180,15 @@ boost::asio::awaitable<void> GrpcTransport::runStream()
     if (! co_await rpc.start(*stub_, use_awaitable))
     {
         spdlog::error("Error when starting gRPC streaming");
+        shutdown();
         co_return;
     }
 
     // Spawns the read and write coroutines independently and wait until they are both completed
     co_await (handleIncomingMessages(rpc) && handleSendingMessages(rpc));
+
+    // Make sure everything is stopped and unblocked, whatever the reason why the coroutines have ended
+    shutdown();
 
     const ::grpc::Status status = co_await rpc.finish(use_awaitable);
     if (! status.ok() && status.error_code() != ::grpc::StatusCode::CANCELLED)
@@ -166,20 +197,26 @@ boost::asio::awaitable<void> GrpcTransport::runStream()
     }
 }
 
-void GrpcTransport::stop()
+void GrpcTransport::shutdown()
 {
-    // Notify the send loop to gently stop by adding an empty message
-    send_queue_.async_send(boost::system::error_code{}, std::nullopt, boost::asio::detached);
+    // Close the queues first, which wakes up any waiting coroutine and marks the stop as intentional
+    send_queue_.close();
+    receive_queue_.close();
 
-    // Notify the read loop to gently stop by setting running to false and cancelling the client context
-    running_ = false;
+    // Then cancel the pending read/write operations. The context is forgotten afterwards, since the RPC object that owns it is about to be destroyed
     {
         std::lock_guard<std::mutex> lock(active_context_mutex_);
         if (client_context_)
         {
             client_context_->TryCancel();
+            client_context_ = nullptr;
         }
     }
+}
+
+void GrpcTransport::stop()
+{
+    shutdown();
 
     // Wait until send and read loops have completed
     if (grpc_thread_.joinable())
