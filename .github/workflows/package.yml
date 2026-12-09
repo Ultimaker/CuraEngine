@@ -40,8 +40,8 @@ on:
 
 permissions:
   contents: read
+  packages: write
   id-token: write
-
 jobs:
   conan-package:
     uses: ultimaker/cura-workflows/.github/workflows/conan-package.yml@main
