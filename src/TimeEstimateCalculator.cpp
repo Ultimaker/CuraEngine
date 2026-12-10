@@ -40,6 +40,11 @@ void TimeEstimateCalculator::setPosition(Position newPos)
     currentPosition = newPos;
 }
 
+void TimeEstimateCalculator::resetExtrusionValue()
+{
+    currentPosition[e_axis] = 0.0;
+}
+
 void TimeEstimateCalculator::addTime(const Duration& time)
 {
     extra_time += time;
