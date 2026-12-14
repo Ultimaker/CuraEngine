@@ -1,7 +1,7 @@
 // Copyright (c) 2024 UltiMaker
 // CuraEngine is released under the terms of the AGPLv3 or higher
 
-#include "communication/grpc/GrpcCommunication.h"
+#include "communication/arcus/ArcusCommunication.h"
 
 #ifdef SENTRY_URL
 #ifdef _WIN32
@@ -17,9 +17,11 @@
 
 #include <array>
 #include <chrono>
-#include <google/protobuf/message.h>
+#include <thread>
+#include <type_traits>
 #include <unordered_map>
 
+#include <Arcus/Socket.h>
 #include <fmt/format.h>
 #include <spdlog/details/os.h>
 #include <spdlog/spdlog.h>
@@ -30,9 +32,9 @@
 #include "FffProcessor.h"
 #include "PrintFeatureType.h"
 #include "Slice.h"
-#include "communication/grpc/GrpcTransport.h"
-#include "communication/grpc/PathCompiler.h"
-#include "communication/grpc/SliceDataStruct.h"
+#include "communication/arcus/Listener.h"
+#include "communication/arcus/PathCompiler.h"
+#include "communication/arcus/SliceDataStruct.h"
 #include "plugins/Slots.h"
 #include "types/LayerIndex.h"
 #include "types/Velocity.h"
@@ -43,44 +45,78 @@
 #include "utils/channel.h"
 
 
-namespace curaengine::communication::grpc
+namespace curaengine::communication::arcus
 {
 
 using namespace types;
 using namespace types::geometry;
 
-GrpcCommunication::GrpcCommunication()
+ArcusCommunication::ArcusCommunication()
+    : path_compiler(std::make_unique<PathCompiler>())
 {
 }
 
-GrpcCommunication::~GrpcCommunication()
+ArcusCommunication::~ArcusCommunication()
 {
     spdlog::info("Closing connection.");
-    grpc_transport_->stop();
+    if (socket_)
+    {
+        socket_->close();
+    }
 }
 
-bool GrpcCommunication::connect(const std::string& endpoint)
+bool ArcusCommunication::connect(const std::string& ip, const uint16_t port)
 {
-    spdlog::info("Connecting to Cura gRPC service at {}", endpoint);
+    socket_ = std::make_unique<Arcus::Socket>();
+    socket_->addListener(new Listener);
 
-    ::grpc::ChannelArguments arguments;
-    constexpr int max_message_size = 500 * 1024 * 1024;
-    arguments.SetMaxReceiveMessageSize(max_message_size);
-    arguments.SetMaxSendMessageSize(max_message_size);
-    grpc_transport_ = std::make_unique<GrpcTransport>(endpoint, arguments);
+    socket_->registerMessageType(&proto::Slice::default_instance());
+    socket_->registerMessageType(&proto::MeshGroup::default_instance());
+    socket_->registerMessageType(&proto::Object::default_instance());
+    socket_->registerMessageType(&proto::StartSlice::default_instance());
+    socket_->registerMessageType(&proto::Layer::default_instance());
+    socket_->registerMessageType(&proto::LayerOptimized::default_instance());
+    socket_->registerMessageType(&proto::Progress::default_instance());
+    socket_->registerMessageType(&proto::GCodeLayer::default_instance());
+    socket_->registerMessageType(&proto::SliceUUID::default_instance());
+    socket_->registerMessageType(&proto::PrintTimeMaterialEstimates::default_instance());
+    socket_->registerMessageType(&proto::InitialExtruder::default_instance());
+    socket_->registerMessageType(&proto::SlicingFinished::default_instance());
 
-    if (! grpc_transport_->connect())
+    spdlog::info("Connecting to {}:{}", ip, port);
+    socket_->connect(ip, port);
+
+    constexpr std::chrono::milliseconds time_until_next_try{ 100 };
+    Arcus::SocketState socket_state = socket_->getState();
+    while (socket_state != Arcus::SocketState::Connected && socket_state != Arcus::SocketState::Error)
     {
-        spdlog::error("Could not establish Cura gRPC stream at {}", endpoint);
-        grpc_transport_->stop();
+        std::this_thread::sleep_for(time_until_next_try); // Wait until we're connected. Check every XXXms.
+        socket_state = socket_->getState();
+    }
+
+    if (socket_state != Arcus::SocketState::Connected)
+    {
         return false;
     }
 
-    path_compiler = std::make_unique<PathCompiler>();
+    spdlog::info("Connected to {}:{}", ip, port);
     return true;
 }
 
-void GrpcCommunication::sendGCodePart(const std::string& gcode_part)
+// On the one hand, don't expose the socket for normal use, but on the other, we need to mock it for unit-tests.
+void ArcusCommunication::setSocketMock(Arcus::Socket* socket)
+{
+    socket_.reset(socket);
+}
+
+template<class Message>
+void ArcusCommunication::sendMessage(Message&& message) const
+{
+    // The content of the message is moved, not copied
+    socket_->sendMessage(std::make_shared<std::remove_cvref_t<Message>>(std::move(message)));
+}
+
+void ArcusCommunication::sendGCodePart(const std::string& gcode_part)
 {
     std::string message_str = plugins::slots::instance().modify<plugins::v0::SlotID::POSTPROCESS_MODIFY>(gcode_part);
     if (message_str.empty())
@@ -90,10 +126,10 @@ void GrpcCommunication::sendGCodePart(const std::string& gcode_part)
 
     proto::GCodeLayer message;
     message.set_data(std::move(message_str));
-    grpc_transport_->sendMessage(std::move(message));
+    sendMessage(std::move(message));
 }
 
-std::shared_ptr<Slice> GrpcCommunication::makeSlice(const proto::Slice& slice_message)
+std::shared_ptr<Slice> ArcusCommunication::makeSlice(const proto::Slice& slice_message)
 {
     auto slice = std::make_shared<Slice>();
 
@@ -144,19 +180,30 @@ std::shared_ptr<Slice> GrpcCommunication::makeSlice(const proto::Slice& slice_me
     return slice;
 }
 
-bool GrpcCommunication::hasSlice()
+bool ArcusCommunication::hasSlice()
 {
     current_slice_.reset();
 
-    std::optional<proto::CuraClientMessage> message;
-    for (message = grpc_transport_->takeNextMessage(); message.has_value() && ! message->has_start_slice() && ! message->has_exit_engine();
-         message = grpc_transport_->takeNextMessage())
+    if (slice_count_ >= 1) // Only slice once per run of CuraEngine. See documentation of slice_count_.
     {
-        if (message->has_slice())
+        return false;
+    }
+
+    while (true)
+    {
+        // Blocks until a message is received, returns a null message when the socket has been closed
+        const Arcus::MessagePtr message = socket_->takeNextMessage();
+        if (! message)
         {
-            current_slice_ = makeSlice(message->slice());
+            return false;
         }
-        else if (message->has_mesh_group())
+
+        if (const auto* slice_message = dynamic_cast<const proto::Slice*>(message.get()))
+        {
+            spdlog::debug("Received a Slice message.");
+            current_slice_ = makeSlice(*slice_message);
+        }
+        else if (const auto* mesh_group_message = dynamic_cast<const proto::MeshGroup*>(message.get()))
         {
             if (! current_slice_)
             {
@@ -164,9 +211,9 @@ bool GrpcCommunication::hasSlice()
                 return false;
             }
 
-            readMeshGroupMessage(message->mesh_group(), current_slice_->scene);
+            readMeshGroupMessage(*mesh_group_message, current_slice_->scene);
         }
-        else if (message->has_object())
+        else if (const auto* object_message = dynamic_cast<const proto::Object*>(message.get()))
         {
             if (! current_slice_)
             {
@@ -180,38 +227,45 @@ bool GrpcCommunication::hasSlice()
                 return false;
             }
 
-            readObjectMessage(message->object(), current_slice_->scene.extruders, *current_slice_->scene.getMeshGroups().back());
+            readObjectMessage(*object_message, current_slice_->scene.extruders, *current_slice_->scene.getMeshGroups().back());
+        }
+        else if (dynamic_cast<const proto::StartSlice*>(message.get()))
+        {
+            spdlog::debug("Received a StartSlice message.");
+            return current_slice_ != nullptr;
+        }
+        else
+        {
+            spdlog::warn("Received an unexpected message of type {}", message->GetTypeName());
         }
     }
-
-    return message.has_value() && message->has_start_slice() && current_slice_;
 }
 
-void GrpcCommunication::sendCurrentPosition(const Point3LL& position)
+void ArcusCommunication::sendCurrentPosition(const Point3LL& position)
 {
     path_compiler->setCurrentPosition(position);
 }
 
-void GrpcCommunication::sendSliceUUID(const std::string& slice_uuid) const
+void ArcusCommunication::sendSliceUUID(const std::string& slice_uuid) const
 {
     proto::SliceUUID message;
     message.set_slice_uuid(slice_uuid);
-    grpc_transport_->sendMessage(std::move(message));
+    sendMessage(std::move(message));
 }
 
-void GrpcCommunication::sendFinishedSlicing() const
+void ArcusCommunication::sendFinishedSlicing() const
 {
-    grpc_transport_->sendMessage(proto::SlicingFinished());
+    sendMessage(proto::SlicingFinished());
 }
 
-void GrpcCommunication::sendLayerComplete(const LayerIndex::value_type& layer_nr, const coord_t& z, const coord_t& thickness)
+void ArcusCommunication::sendLayerComplete(const LayerIndex::value_type& layer_nr, const coord_t& z, const coord_t& thickness)
 {
     proto::LayerOptimized* layer = path_compiler->getOptimizedLayerById(layer_nr);
     layer->set_height(z);
     layer->set_thickness(thickness);
 }
 
-void GrpcCommunication::sendLineTo(
+void ArcusCommunication::sendLineTo(
     const PrintFeatureType& type,
     const Point3LL& to,
     const coord_t& line_width,
@@ -222,7 +276,7 @@ void GrpcCommunication::sendLineTo(
     path_compiler->sendLineTo(type, to, line_width, line_thickness, velocity, print_attributes);
 }
 
-void GrpcCommunication::sendOptimizedLayerData()
+void ArcusCommunication::sendOptimizedLayerData()
 {
     path_compiler->flushPathSegments(); // Make sure the last path segment has been flushed from the compiler.
 
@@ -237,7 +291,7 @@ void GrpcCommunication::sendOptimizedLayerData()
 
     for (auto& entry : data.slice_data) // Note: This is in no particular order!
     {
-        grpc_transport_->sendMessage(std::move(entry.second)); // Send the actual layers.
+        sendMessage(std::move(entry.second)); // Send the actual layers.
     }
 
     data.sliced_objects = 0;
@@ -246,7 +300,7 @@ void GrpcCommunication::sendOptimizedLayerData()
     data.slice_data.clear();
 }
 
-void GrpcCommunication::sendPrintInformation(const std::vector<Duration>& time_estimates, const PrintInformation& print_information) const
+void ArcusCommunication::sendPrintInformation(const std::vector<Duration>& time_estimates, const PrintInformation& print_information) const
 {
     proto::PrintTimeMaterialEstimates message;
 
@@ -292,14 +346,14 @@ void GrpcCommunication::sendPrintInformation(const std::vector<Duration>& time_e
         }
     }
 
-    grpc_transport_->sendMessage(std::move(message));
+    sendMessage(std::move(message));
 
     proto::InitialExtruder initial_extruder_message;
     initial_extruder_message.set_extruder_nr(print_information.initial_extruder_nr.value_or(0));
-    grpc_transport_->sendMessage(std::move(initial_extruder_message));
+    sendMessage(std::move(initial_extruder_message));
 }
 
-void GrpcCommunication::sendProgress(double progress) const
+void ArcusCommunication::sendProgress(double progress) const
 {
     const int rounded_amount = 1000 * progress;
     if (last_sent_progress == rounded_amount) // No need to send another tiny update step.
@@ -312,22 +366,22 @@ void GrpcCommunication::sendProgress(double progress) const
     double progress_all_objects = progress / mesh_groups_count;
     progress_all_objects += path_compiler->getOptimizedLayers().sliced_objects * (1.0 / mesh_groups_count);
     message.set_amount(progress_all_objects);
-    grpc_transport_->sendMessage(std::move(message));
+    sendMessage(std::move(message));
 
-    const_cast<GrpcCommunication*>(this)->last_sent_progress = rounded_amount;
+    const_cast<ArcusCommunication*>(this)->last_sent_progress = rounded_amount;
 }
 
-void GrpcCommunication::setLayerForSend(const LayerIndex::value_type& layer_nr)
+void ArcusCommunication::setLayerForSend(const LayerIndex::value_type& layer_nr)
 {
     path_compiler->setLayer(layer_nr);
 }
 
-void GrpcCommunication::setExtruderForSend(const ExtruderTrain& extruder)
+void ArcusCommunication::setExtruderForSend(const ExtruderTrain& extruder)
 {
     path_compiler->setExtruder(extruder);
 }
 
-void GrpcCommunication::sliceNext()
+void ArcusCommunication::sliceNext()
 {
     if (! current_slice_)
     {
@@ -349,10 +403,11 @@ void GrpcCommunication::sliceNext()
     current_slice_->compute();
     sendFinishedSlicing();
     current_slice_.reset();
+    slice_count_++;
 }
 
 
-void GrpcCommunication::readGlobalSettingsMessage(const proto::SettingList& global_settings_message, Settings& settings)
+void ArcusCommunication::readGlobalSettingsMessage(const proto::SettingList& global_settings_message, Settings& settings)
 {
     for (const proto::Setting& setting_message : global_settings_message.settings())
     {
@@ -360,7 +415,7 @@ void GrpcCommunication::readGlobalSettingsMessage(const proto::SettingList& glob
     }
 }
 
-void GrpcCommunication::readExtruderSettingsMessage(const google::protobuf::RepeatedPtrField<proto::Extruder>& extruder_messages, Scene& scene)
+void ArcusCommunication::readExtruderSettingsMessage(const google::protobuf::RepeatedPtrField<proto::Extruder>& extruder_messages, Scene& scene)
 {
     // Make sure we have enough extruders added currently.
     const size_t extruder_count = scene.settings.get<size_t>("machine_extruder_count");
@@ -387,7 +442,7 @@ void GrpcCommunication::readExtruderSettingsMessage(const google::protobuf::Repe
     }
 }
 
-void GrpcCommunication::readMeshGroupMessage(const proto::MeshGroup& mesh_group_message, Scene& scene)
+void ArcusCommunication::readMeshGroupMessage(const proto::MeshGroup& mesh_group_message, Scene& scene)
 {
     auto mesh_group = std::make_shared<MeshGroup>();
 
@@ -400,7 +455,7 @@ void GrpcCommunication::readMeshGroupMessage(const proto::MeshGroup& mesh_group_
     scene.appendMeshGroup(mesh_group);
 }
 
-void GrpcCommunication::readObjectMessage(const proto::Object& object_message, const std::vector<ExtruderTrain>& extruders, MeshGroup& mesh_group)
+void ArcusCommunication::readObjectMessage(const proto::Object& object_message, const std::vector<ExtruderTrain>& extruders, MeshGroup& mesh_group)
 {
     Matrix4x3D matrix;
     constexpr size_t bytes_per_face = sizeof(Point3F) * 3; // 3 vectors per face.
@@ -456,4 +511,4 @@ void GrpcCommunication::readObjectMessage(const proto::Object& object_message, c
     mesh.finish();
 }
 
-} // namespace curaengine::communication::grpc
+} // namespace curaengine::communication::arcus

@@ -20,7 +20,7 @@ namespace curaengine
 class ExtruderTrain;
 }
 
-namespace curaengine::communication::grpc
+namespace curaengine::communication::arcus
 {
 
 /*
@@ -164,4 +164,4 @@ private:
         const PrintSegmentAttributes& print_attributes);
 };
 
-} // namespace curaengine::communication::grpc
+} // namespace curaengine::communication::arcus

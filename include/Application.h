@@ -111,14 +111,14 @@ public:
     void startThreadPool(int nworkers = 0);
 
 protected:
-#ifdef ENABLE_GRPC_COMMUNICATION
+#ifdef ARCUS
     /*!
-     * \brief Connect to Cura's gRPC stream endpoint.
+     * \brief Connect using libArcus to a socket.
      * \param argc The number of arguments provided to the application.
      * \param argv The arguments provided to the application.
      */
     void connect();
-#endif // ENABLE_GRPC_COMMUNICATION
+#endif // ARCUS
 
     /*!
      * \brief Print the header to the stderr channel.

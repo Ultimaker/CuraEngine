@@ -1,12 +1,12 @@
 // Copyright (c) 2026 UltiMaker
 // CuraEngine is released under the terms of the AGPLv3 or higher
 
-#include "communication/grpc/PathCompiler.h"
+#include "communication/arcus/PathCompiler.h"
 
 #include "ExtruderTrain.h"
 #include "types/Velocity.h" //To send to layer view how fast stuff is printing.
 
-namespace curaengine::communication::grpc
+namespace curaengine::communication::arcus
 {
 namespace proto = ::cura::proto;
 using namespace types;
@@ -133,4 +133,4 @@ void PathCompiler::addLineSegment(
     line_attributes.push_back(static_cast<uint8_t>(print_attributes.value()));
 }
 
-} // namespace curaengine::communication::grpc
+} // namespace curaengine::communication::arcus

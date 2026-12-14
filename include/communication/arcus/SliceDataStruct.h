@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <unordered_map> //To store the slice data by layer.
 
-namespace curaengine::communication::grpc
+namespace curaengine::communication::arcus
 {
 
 /*!
@@ -36,6 +36,6 @@ public:
     std::unordered_map<int, T> slice_data;
 };
 
-} // namespace curaengine::communication::grpc
+} // namespace curaengine::communication::arcus
 
 #endif // SLICEDATASTRUCT_H
