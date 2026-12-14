@@ -22,8 +22,8 @@
 #endif
 
 #include "Slice.h"
-#ifdef ENABLE_GRPC_COMMUNICATION
-#include "communication/grpc/GrpcCommunication.h" //To connect to Cura's gRPC service.
+#ifdef ARCUS
+#include "communication/arcus/ArcusCommunication.h" //To connect to Cura using libArcus.
 #endif
 #include "communication/command_line/CommandLine.h"
 #include "communication/emscripten/EmscriptenCommunication.h"
@@ -68,13 +68,26 @@ Application& Application::getInstance()
     return instance;
 }
 
-#ifdef ENABLE_GRPC_COMMUNICATION
+#ifdef ARCUS
 void Application::connect()
 {
-    std::string endpoint = "127.0.0.1:49674";
+    std::string ip = "127.0.0.1";
+    uint16_t port = 49674;
+
+    // Parse port number from IP address.
     if (argc_ > 2)
     {
-        endpoint = argv_[2];
+        const std::string ip_port(argv_[2]);
+        const std::size_t found_pos = ip_port.find(':');
+        if (found_pos != std::string::npos)
+        {
+            ip = ip_port.substr(0, found_pos);
+            port = static_cast<uint16_t>(std::stoi(ip_port.substr(found_pos + 1)));
+        }
+        else
+        {
+            ip = ip_port;
+        }
     }
 
     int n_threads;
@@ -107,15 +120,15 @@ void Application::connect()
         }
     }
 
-    auto grpc_communication = std::make_shared<communication::grpc::GrpcCommunication>();
-    if (! grpc_communication->connect(endpoint))
+    auto arcus_communication = std::make_shared<communication::arcus::ArcusCommunication>();
+    if (! arcus_communication->connect(ip, port))
     {
-        spdlog::error("Failed to connect to Cura gRPC service at {}", endpoint);
+        spdlog::error("Failed to connect to Cura at {}:{}", ip, port);
         return;
     }
-    communication_ = grpc_communication;
+    communication_ = arcus_communication;
 }
-#endif // ENABLE_GRPC_COMMUNICATION
+#endif // ARCUS
 
 void Application::printCall() const
 {
@@ -129,13 +142,13 @@ void Application::printHelp() const
     fmt::print("CuraEngine help\n");
     fmt::print("\tShow this help message\n");
     fmt::print("\n");
-#ifdef ENABLE_GRPC_COMMUNICATION
+#ifdef ARCUS
     fmt::print("CuraEngine connect <host>[:<port>] [-j <settings.def.json>]\n");
     fmt::print("  --connect <host>[:<port>]\n\tConnect to <host> via a command socket, \n\tinstead of passing information via the command line\n");
     fmt::print("  -v\n\tIncrease the verbose level (show log messages).\n");
     fmt::print("  -m<thread_count>\n\tSet the desired number of threads. Supports only a single digit.\n");
     fmt::print("\n");
-#endif // ENABLE_GRPC_COMMUNICATION
+#endif // ARCUS
     fmt::print("CuraEngine slice [-v] [-p] [-j <settings.json>] [-s <settingkey>=<value>] [-g] [-e<extruder_nr>] [-o <output.gcode>] [-l <model.stl>] [--next]\n");
     fmt::print("  -v\n\tIncrease the verbose level (show log messages).\n");
     fmt::print("  -m<thread_count>\n\tSet the desired number of threads.\n");
@@ -249,13 +262,13 @@ void Application::run(const size_t argc, char** argv)
         exit(1);
     }
 
-#ifdef ENABLE_GRPC_COMMUNICATION
+#ifdef ARCUS
     if (stringcasecompare(argv[1], "connect") == 0)
     {
         connect();
     }
     else
-#endif // ENABLE_GRPC_COMMUNICATION
+#endif // ARCUS
         if (stringcasecompare(argv[1], "slice") == 0)
         {
             slice();

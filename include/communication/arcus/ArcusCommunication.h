@@ -3,12 +3,12 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "Cura.pb.h"
-#include "SliceDataStruct.h"
 #include "communication/Communication.h" //The class we're implementing.
 #include "types/Coord_t.h"
 #include "types/Duration.h"
@@ -19,13 +19,17 @@
 namespace google::protobuf
 {
 
-class Message;
 template<class Field>
 class RepeatedPtrField;
 
 } // namespace google::protobuf
 
 // Forward declarations to speed up compilation.
+namespace Arcus
+{
+class Socket;
+}
+
 namespace curaengine
 {
 
@@ -34,6 +38,15 @@ class Scene;
 class MeshGroup;
 class Mesh;
 class Slice;
+
+#ifdef BUILD_TESTS
+class ArcusCommunicationTest;
+class ArcusCommunicationPrivateTest;
+class ArcusCommunicationTest_HasSlice_Test;
+class ArcusCommunicationTest_HasSliceOnlyOnce_Test;
+class ArcusCommunicationTest_SendLayerComplete_Test;
+class ArcusCommunicationTest_SendProgress_Test;
+#endif
 
 } // namespace curaengine
 
@@ -49,39 +62,50 @@ class Slice;
 
 } // namespace cura::proto
 
-namespace curaengine::communication::grpc
+namespace curaengine::communication::arcus
 {
 namespace proto = ::cura::proto;
-class GrpcTransport;
 class PathCompiler;
 
 /*
- * \brief Communication class that connects via gRPC to Cura's front-end.
+ * \brief Communication class that connects via libArcus to Cura's front-end.
  */
-class GrpcCommunication : public Communication
+class ArcusCommunication : public Communication
 {
+#ifdef BUILD_TESTS
+    friend class ::curaengine::ArcusCommunicationTest;
+    friend class ::curaengine::ArcusCommunicationTest_HasSlice_Test;
+    friend class ::curaengine::ArcusCommunicationTest_HasSliceOnlyOnce_Test;
+    friend class ::curaengine::ArcusCommunicationTest_SendLayerComplete_Test;
+    friend class ::curaengine::ArcusCommunicationTest_SendProgress_Test;
+    friend class ::curaengine::ArcusCommunicationPrivateTest;
+#endif
+
 public:
     /*
-     * \brief Construct a new gRPC client communicator.
+     * \brief Construct a new communicator that talks to Cura via libArcus, through a network socket.
      */
-    GrpcCommunication();
+    ArcusCommunication();
 
     /*
      * \brief Closes the connection.
      */
-    ~GrpcCommunication();
+    ~ArcusCommunication();
 
     /*
-     * \brief Connect to Cura's streaming gRPC endpoint.
-     * \param endpoint The endpoint to connect to, which should be something like "127.0.0.1:49674"
+     * \brief Initialize the socket and connect it to Cura.
+     * \param ip The IP address to connect the socket to.
+     * \param port The port number to connect the socket to.
+     * \return True if the connection has been established.
      */
-    bool connect(const std::string& endpoint);
+    bool connect(const std::string& ip, uint16_t port);
 
     /* \brief Sends a piece of GCode that is ready to be exported */
     void sendGCodePart(const std::string& gcode_part) override;
 
     /*
-     * \brief Test if there are any more slices in the queue.
+     * \brief Wait for Cura to send a slice, and read all the messages that describe it.
+     * \return True when a slice is ready to be computed, false when the connection has been closed, or when a slice has already been computed.
      */
     bool hasSlice() override;
 
@@ -156,7 +180,7 @@ public:
     void sendPrintInformation(const std::vector<types::Duration>& time_estimates, const PrintInformation& print_information) const override;
 
     /*
-     * \brief Send progress to Cura.
+     * \brief Communicate to Cura what our progress is.
      */
     void sendProgress(double progress) const override;
 
@@ -179,6 +203,18 @@ public:
     void sliceNext() override;
 
 private:
+    /*
+     * \brief Put any mock-socket there to assist with Unit-Testing.
+     */
+    void setSocketMock(Arcus::Socket* socket);
+
+    /*!
+     * Send a message to Cura
+     * \param message The message to send, it is moved into the sending queue of the socket
+     */
+    template<class Message>
+    void sendMessage(Message&& message) const;
+
     /*!
      * Make an empty Slice object, given a received slice message
      * @param slice_message The received messages
@@ -215,11 +251,25 @@ private:
      */
     static void readObjectMessage(const proto::Object& object_message, const std::vector<ExtruderTrain>& extruders, MeshGroup& mesh_group);
 
-    std::unique_ptr<GrpcTransport> grpc_transport_; //!< The transport object sending the actual messages sending/receiving
+    std::unique_ptr<Arcus::Socket> socket_; //!< The libArcus socket used for sending/receiving the messages
     std::unique_ptr<PathCompiler> path_compiler; //!< The compiler that generates optimized layer plans to be sent for display
     std::shared_ptr<Slice> current_slice_; //!< The Slice object created during a call to hasSlice()
     int last_sent_progress{ -1 }; //!< Last sent progress promille (1/1000th). Used to not send duplicate messages with the same promille.
-    SliceDataStruct<proto::Layer> sliced_layers;
+
+    /*
+     * \brief How often we've sliced so far during this run of CuraEngine.
+     *
+     * This is currently used to limit the number of slices per run to 1,
+     * because CuraEngine produced different output for each slice. The fix was
+     * to restart CuraEngine every time you make a slice.
+     *
+     * Once this bug is resolved, we can allow multiple slices for each run. Our
+     * intuition says that there might be some differences if we let stuff
+     * depend on the order of iteration in unordered_map or unordered_set,
+     * because those data structures will give a different order if more memory
+     * has already been reserved for them.
+     */
+    size_t slice_count_{ 0 };
 };
 
-} // namespace curaengine::communication::grpc
+} // namespace curaengine::communication::arcus
