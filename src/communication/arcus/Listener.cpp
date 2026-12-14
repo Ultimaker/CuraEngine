@@ -4,6 +4,7 @@
 #include "communication/arcus/Listener.h"
 
 #include <Arcus/Error.h>
+
 #include <spdlog/spdlog.h>
 
 namespace curaengine::communication::arcus
