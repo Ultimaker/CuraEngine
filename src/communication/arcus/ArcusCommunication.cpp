@@ -15,13 +15,13 @@
 #include <sentry.h>
 #endif
 
+#include <Arcus/Socket.h>
 #include <array>
 #include <chrono>
 #include <thread>
 #include <type_traits>
 #include <unordered_map>
 
-#include <Arcus/Socket.h>
 #include <fmt/format.h>
 #include <spdlog/details/os.h>
 #include <spdlog/spdlog.h>
