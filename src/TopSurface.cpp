@@ -140,7 +140,7 @@ bool TopSurface::ironing(const SliceDataStorage& storage, const SliceMeshStorage
             PointMatrix rotate(-direction + 90);
             const Point2LL center = bounding_box.getMiddle();
             const Point2LL far_away = rotate.apply(Point2LL(
-                0,
+                coord_t{ 0 },
                 types::geometry::vSize(bounding_box.max_ - center)
                     * 100)); // Some direction very far away in the direction perpendicular to the ironing lines, relative to the centre.
             // Two options to start, both perpendicular to the ironing lines. Which is closer?

@@ -21,12 +21,11 @@ MixedLinesSet::MixedLinesSet(const ClosedLinesSet& lines)
     push_back(lines);
 }
 
-MixedLinesSet::MixedLinesSet(ClipperLib::PolyTree&& tree)
+MixedLinesSet::MixedLinesSet(Clipper2Lib::Paths64&& polylines, Clipper2Lib::Paths64&& polygons)
 {
-    ClipperLib::Paths polylines;
-    ClipperLib::OpenPathsFromPolyTree(tree, polylines); // Open with clipperlib means non-surface (polyline)
+    // Open with clipper means non-surface (polyline)
     constexpr bool polyline_explicitely_closed = true;
-    for (ClipperLib::Path& path : polylines)
+    for (Clipper2Lib::Path64& path : polylines)
     {
         if (path.empty())
         {
@@ -43,10 +42,9 @@ MixedLinesSet::MixedLinesSet(ClipperLib::PolyTree&& tree)
         }
     }
 
-    ClipperLib::Paths polygons;
-    ClipperLib::ClosedPathsFromPolyTree(tree, polygons); // Closed with clipperlib means surface (polygon)
+    // Closed with clipper means surface (polygon)
     constexpr bool polygon_explicitely_closed = false;
-    for (ClipperLib::Path& path : polygons)
+    for (Clipper2Lib::Path64& path : polygons)
     {
         if (path.empty())
         {
@@ -57,7 +55,7 @@ MixedLinesSet::MixedLinesSet(ClipperLib::PolyTree&& tree)
     }
 }
 
-Shape MixedLinesSet::offset(coord_t distance, ClipperLib::JoinType join_type, double miter_limit) const
+Shape MixedLinesSet::offset(coord_t distance, Clipper2Lib::JoinType join_type, double miter_limit) const
 {
     if (distance == 0)
     {
@@ -75,7 +73,7 @@ Shape MixedLinesSet::offset(coord_t distance, ClipperLib::JoinType join_type, do
         return result;
     }
     Shape polygons;
-    ClipperLib::ClipperOffset clipper(miter_limit, 10.0);
+    Clipper2Lib::ClipperOffset clipper(miter_limit, 10.0);
 
     for (const PolylinePtr& line : (*this))
     {
@@ -86,15 +84,15 @@ Shape MixedLinesSet::offset(coord_t distance, ClipperLib::JoinType join_type, do
         }
         else
         {
-            ClipperLib::EndType end_type;
+            Clipper2Lib::EndType end_type;
 
             if (line->hasClosingSegment())
             {
-                end_type = ClipperLib::etClosedLine;
+                end_type = Clipper2Lib::EndType::Joined;
             }
             else
             {
-                end_type = (join_type == ClipperLib::jtMiter) ? ClipperLib::etOpenSquare : ClipperLib::etOpenRound;
+                end_type = (join_type == Clipper2Lib::JoinType::Miter) ? Clipper2Lib::EndType::Square : Clipper2Lib::EndType::Round;
             }
 
             clipper.AddPath(line->getPoints(), join_type, end_type);
@@ -107,14 +105,14 @@ Shape MixedLinesSet::offset(coord_t distance, ClipperLib::JoinType join_type, do
 
         for (const Polygon& polygon : polygons)
         {
-            clipper.AddPath(polygon.getPoints(), join_type, ClipperLib::etClosedPolygon);
+            clipper.AddPath(polygon.getPoints(), join_type, Clipper2Lib::EndType::Polygon);
         }
     }
 
-    clipper.MiterLimit = miter_limit;
+    clipper.MiterLimit(miter_limit);
 
-    ClipperLib::Paths result;
-    clipper.Execute(result, static_cast<double>(distance));
+    Clipper2Lib::Paths64 result;
+    clipper.Execute(static_cast<double>(distance), result);
     return Shape{ std::move(result) };
 }
 
@@ -125,15 +123,16 @@ MixedLinesSet MixedLinesSet::intersection(const Shape& shape) const
         return {};
     }
 
-    ClipperLib::PolyTree ret;
-    ClipperLib::Clipper clipper(clipper_init);
+    Clipper2Lib::Paths64 closed_paths;
+    Clipper2Lib::Paths64 open_paths;
+    Clipper clipper;
     for (const PolylinePtr& line : (*this))
     {
-        line->addPath(clipper, ClipperLib::ptSubject);
+        line->addPath(clipper, Clipper2Lib::PathType::Subject);
     }
-    shape.addPaths(clipper, ClipperLib::ptClip);
-    clipper.Execute(ClipperLib::ctIntersection, ret);
-    return MixedLinesSet(std::move(ret));
+    shape.addPaths(clipper, Clipper2Lib::PathType::Clip);
+    clipper.Execute(Clipper2Lib::ClipType::Intersection, Clipper2Lib::FillRule::EvenOdd, closed_paths, open_paths);
+    return MixedLinesSet(std::move(open_paths), std::move(closed_paths));
 }
 
 MixedLinesSet MixedLinesSet::difference(const Shape& shape) const
@@ -147,15 +146,16 @@ MixedLinesSet MixedLinesSet::difference(const Shape& shape) const
         return *this;
     }
 
-    ClipperLib::PolyTree ret;
-    ClipperLib::Clipper clipper(clipper_init);
+    Clipper2Lib::Paths64 closed_paths;
+    Clipper2Lib::Paths64 open_paths;
+    Clipper clipper;
     for (const PolylinePtr& line : (*this))
     {
-        line->addPath(clipper, ClipperLib::ptSubject);
+        line->addPath(clipper, Clipper2Lib::PathType::Subject);
     }
-    shape.addPaths(clipper, ClipperLib::ptClip);
-    clipper.Execute(ClipperLib::ctDifference, ret);
-    return MixedLinesSet(std::move(ret));
+    shape.addPaths(clipper, Clipper2Lib::PathType::Clip);
+    clipper.Execute(Clipper2Lib::ClipType::Difference, Clipper2Lib::FillRule::EvenOdd, closed_paths, open_paths);
+    return MixedLinesSet(std::move(open_paths), std::move(closed_paths));
 }
 
 void MixedLinesSet::push_back(const OpenPolyline& line)

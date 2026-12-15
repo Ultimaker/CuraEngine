@@ -23,9 +23,9 @@ constexpr auto& get(::curaengine::types::point2d_named auto& point) noexcept
     static_assert(N < 2, "Index out of bounds");
     if constexpr (N == 0)
     {
-        return point.X;
+        return point.x;
     }
-    return point.Y;
+    return point.y;
 }
 
 /**

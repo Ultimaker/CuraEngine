@@ -57,15 +57,15 @@ public:
      */
     [[nodiscard]] Point2LL apply(const Point2LL& p) const
     {
-        Point3LL result = apply(Point3LL(p.X, p.Y, 1));
+        Point3LL result = apply(Point3LL(p.x, p.y, 1));
         return { result.x_ / result.z_, result.y_ / result.z_ };
     }
 
     static Point3Matrix translate(const Point2LL& p)
     {
         Point3Matrix ret; // uniform matrix
-        ret.matrix[2] = static_cast<double>(p.X);
-        ret.matrix[5] = static_cast<double>(p.Y);
+        ret.matrix[2] = static_cast<double>(p.x);
+        ret.matrix[5] = static_cast<double>(p.y);
         return ret;
     }
 

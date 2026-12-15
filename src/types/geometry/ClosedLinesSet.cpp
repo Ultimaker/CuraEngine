@@ -17,15 +17,15 @@ MixedLinesSet ClosedLinesSet::intersection(const Shape& shape) const
         return {};
     }
 
-    ClipperLib::PolyTree result;
-    ClipperLib::Clipper clipper(clipper_init);
-    shape.addPaths(clipper, ClipperLib::ptSubject);
-    addPaths(clipper, ClipperLib::ptClip);
-    clipper.Execute(ClipperLib::ctIntersection, result);
-    ClipperLib::Paths result_paths;
-    ClipperLib::OpenPathsFromPolyTree(result, result_paths);
+    // Open paths can only be subjects with Clipper2
+    Clipper2Lib::Paths64 closed_paths;
+    Clipper2Lib::Paths64 open_paths;
+    Clipper clipper;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    shape.addPaths(clipper, Clipper2Lib::PathType::Clip);
+    clipper.Execute(Clipper2Lib::ClipType::Intersection, Clipper2Lib::FillRule::EvenOdd, closed_paths, open_paths);
 
-    return MixedLinesSet(std::move(result));
+    return MixedLinesSet(std::move(open_paths), std::move(closed_paths));
 }
 
 [[nodiscard]] MixedLinesSet ClosedLinesSet::difference(const Shape& shape) const
@@ -39,13 +39,14 @@ MixedLinesSet ClosedLinesSet::intersection(const Shape& shape) const
         return MixedLinesSet(*this);
     }
 
-    ClipperLib::PolyTree ret;
-    ClipperLib::Clipper clipper(clipper_init);
-    addPaths(clipper, ClipperLib::ptSubject);
-    shape.addPaths(clipper, ClipperLib::ptClip);
-    clipper.Execute(ClipperLib::ctDifference, ret);
+    Clipper2Lib::Paths64 closed_paths;
+    Clipper2Lib::Paths64 open_paths;
+    Clipper clipper;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    shape.addPaths(clipper, Clipper2Lib::PathType::Clip);
+    clipper.Execute(Clipper2Lib::ClipType::Difference, Clipper2Lib::FillRule::EvenOdd, closed_paths, open_paths);
 
-    return MixedLinesSet(std::move(ret));
+    return MixedLinesSet(std::move(open_paths), std::move(closed_paths));
 }
 
 } // namespace curaengine::types::geometry

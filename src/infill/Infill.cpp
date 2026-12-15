@@ -631,7 +631,7 @@ void Infill::addLineInfill(
     assert(! connect_lines_ && "connectLines() should add the infill lines, not addLineInfill");
 
     unsigned int scanline_idx = 0;
-    for (coord_t x = scanline_min_idx * line_distance + shift; x < boundary.max_.X; x += line_distance)
+    for (coord_t x = scanline_min_idx * line_distance + shift; x < boundary.max_.x; x += line_distance)
     {
         if (scanline_idx >= cut_list.size())
         {
@@ -653,10 +653,10 @@ void Infill::addLineInfill(
 
 coord_t Infill::getShiftOffsetFromInfillOriginAndRotation(const double& infill_rotation)
 {
-    if (infill_origin_.X != 0 || infill_origin_.Y != 0)
+    if (infill_origin_.x != 0 || infill_origin_.y != 0)
     {
         const double rotation_rads = infill_rotation * std::numbers::pi / 180;
-        return infill_origin_.X * std::cos(rotation_rads) - infill_origin_.Y * std::sin(rotation_rads);
+        return infill_origin_.x * std::cos(rotation_rads) - infill_origin_.y * std::sin(rotation_rads);
     }
     return 0;
 }
@@ -744,8 +744,8 @@ void Infill::generateLinearBasedInfill(
 
     AABB boundary(transformed_outline);
 
-    int scanline_min_idx = computeScanSegmentIdx(boundary.min_.X - shift, line_distance);
-    int line_count = computeScanSegmentIdx(boundary.max_.X - shift, line_distance) + 1 - scanline_min_idx;
+    int scanline_min_idx = computeScanSegmentIdx(boundary.min_.x - shift, line_distance);
+    int line_count = computeScanSegmentIdx(boundary.max_.x - shift, line_distance) + 1 - scanline_min_idx;
 
     std::vector<std::vector<coord_t>> cut_list(line_count); // mapping from scanline to all intersections with polygon segments
 
@@ -766,12 +766,12 @@ void Infill::generateLinearBasedInfill(
 
         bool operator<(const Crossing& other) const // Crossings will be ordered by their Y coordinate so that they get ordered along the scanline.
         {
-            return coordinate_.Y < other.coordinate_.Y;
+            return coordinate_.y < other.coordinate_.y;
         }
     };
     std::vector<std::vector<Crossing>> crossings_per_scanline; // For each scanline, a list of crossings.
-    const int min_scanline_index = computeScanSegmentIdx(boundary.min_.X - shift, line_distance) + 1;
-    const int max_scanline_index = computeScanSegmentIdx(boundary.max_.X - shift, line_distance) + 1;
+    const int min_scanline_index = computeScanSegmentIdx(boundary.min_.x - shift, line_distance) + 1;
+    const int max_scanline_index = computeScanSegmentIdx(boundary.max_.x - shift, line_distance) + 1;
     crossings_per_scanline.resize(max_scanline_index - min_scanline_index);
     if (connect_lines_)
     {
@@ -791,7 +791,7 @@ void Infill::generateLinearBasedInfill(
         for (size_t point_idx = 0; point_idx < poly.size(); point_idx++)
         {
             Point2LL p1 = poly[point_idx];
-            if (p1.X == p0.X)
+            if (p1.x == p0.x)
             {
                 zigzag_connector_processor.registerVertex(p1);
                 // TODO: how to make sure it always adds the shortest line? (in order to prevent overlap with the zigzag connectors)
@@ -806,24 +806,24 @@ void Infill::generateLinearBasedInfill(
             // in case the next segment moves back from that scanline either 2 or 0 scanline-boundary intersections are created
             // otherwise only 1 will be created, counting as an actual intersection
             int direction = 1;
-            if (p0.X < p1.X)
+            if (p0.x < p1.x)
             {
-                scanline_idx0 = computeScanSegmentIdx(p0.X - shift, line_distance) + 1; // + 1 cause we don't cross the scanline of the first scan segment
+                scanline_idx0 = computeScanSegmentIdx(p0.x - shift, line_distance) + 1; // + 1 cause we don't cross the scanline of the first scan segment
                 scanline_idx1
-                    = computeScanSegmentIdx(p1.X - shift, line_distance); // -1 cause the vertex point is handled in the next segment (or not in the case which looks like >)
+                    = computeScanSegmentIdx(p1.x - shift, line_distance); // -1 cause the vertex point is handled in the next segment (or not in the case which looks like >)
             }
             else
             {
                 direction = -1;
                 scanline_idx0
-                    = computeScanSegmentIdx(p0.X - shift, line_distance); // -1 cause the vertex point is handled in the previous segment (or not in the case which looks like >)
-                scanline_idx1 = computeScanSegmentIdx(p1.X - shift, line_distance) + 1; // + 1 cause we don't cross the scanline of the first scan segment
+                    = computeScanSegmentIdx(p0.x - shift, line_distance); // -1 cause the vertex point is handled in the previous segment (or not in the case which looks like >)
+                scanline_idx1 = computeScanSegmentIdx(p1.x - shift, line_distance) + 1; // + 1 cause we don't cross the scanline of the first scan segment
             }
 
             for (int scanline_idx = scanline_idx0; scanline_idx != scanline_idx1 + direction; scanline_idx += direction)
             {
                 const int x = scanline_idx * line_distance + shift;
-                const int y = p1.Y + (p0.Y - p1.Y) * (x - p1.X) / (p0.X - p1.X);
+                const int y = p1.y + (p0.y - p1.y) * (x - p1.x) / (p0.x - p1.x);
                 assert(scanline_idx - scanline_min_idx >= 0 && scanline_idx - scanline_min_idx < int(cut_list.size()) && "reading infill cutlist index out of bounds!");
                 cut_list[scanline_idx - scanline_min_idx].push_back(y);
                 Point2LL scanline_linesegment_intersection(x, y);
@@ -899,7 +899,7 @@ void Infill::resolveIntersection(const coord_t at_distance, const Point2LL& inte
     // Find a bisector of the intersection; specifically, the one that crosses the connection & offset it by 1/2 distance to each side.
     constexpr auto large_enough_vec_len = 0xFFFFFFFF;
     const auto bisect = linear_alg_2d::getBisectorVector(intersect, connect_start, connect_end, large_enough_vec_len);
-    const auto offset = ((at_distance / 2) * Point2LL(-bisect.Y, bisect.X)) / large_enough_vec_len;
+    const auto offset = ((at_distance / 2) * Point2LL(-bisect.y, bisect.x)) / large_enough_vec_len;
     const auto q = intersect + offset;
     const auto r = q + bisect;
     const auto s = intersect - offset;

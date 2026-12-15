@@ -147,7 +147,7 @@ void CommandLine::sliceNext()
                     {
                         // Catch all exceptions.
                         // This prevents the "something went wrong" dialogue on Windows to pop up on a thrown exception.
-                        // Only ClipperLib currently throws exceptions. And only in the case that it makes an internal error.
+                        // Only Clipper currently throws exceptions. And only in the case that it makes an internal error.
                         spdlog::error("Unknown exception!");
                         exit(1);
                     }
@@ -488,7 +488,7 @@ void CommandLine::sliceNext()
     {
         // Catch all exceptions.
         // This prevents the "something went wrong" dialogue on Windows to pop up on a thrown exception.
-        // Only ClipperLib currently throws exceptions. And only in the case that it makes an internal error.
+        // Only Clipper currently throws exceptions. And only in the case that it makes an internal error.
         spdlog::error("Unknown exception.");
         exit(1);
     }

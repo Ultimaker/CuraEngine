@@ -287,11 +287,11 @@ std::string GCodeExport::getFileHeader(const std::vector<bool>& extruder_is_used
             total_bounding_box_.min_ = Point3LL(0, 0, 0);
             total_bounding_box_.max_ = Point3LL(10, 10, 10);
         }
-        prefix << ";PRINT.SIZE.MIN.X:" << intToMm(total_bounding_box_.min_.x_) << new_line_;
-        prefix << ";PRINT.SIZE.MIN.Y:" << intToMm(total_bounding_box_.min_.y_) << new_line_;
+        prefix << ";PRINT.SIZE.MIN.x:" << intToMm(total_bounding_box_.min_.x_) << new_line_;
+        prefix << ";PRINT.SIZE.MIN.y:" << intToMm(total_bounding_box_.min_.y_) << new_line_;
         prefix << ";PRINT.SIZE.MIN.Z:" << intToMm(total_bounding_box_.min_.z_) << new_line_;
-        prefix << ";PRINT.SIZE.MAX.X:" << intToMm(total_bounding_box_.max_.x_) << new_line_;
-        prefix << ";PRINT.SIZE.MAX.Y:" << intToMm(total_bounding_box_.max_.y_) << new_line_;
+        prefix << ";PRINT.SIZE.MAX.x:" << intToMm(total_bounding_box_.max_.x_) << new_line_;
+        prefix << ";PRINT.SIZE.MAX.y:" << intToMm(total_bounding_box_.max_.y_) << new_line_;
         prefix << ";PRINT.SIZE.MAX.Z:" << intToMm(total_bounding_box_.max_.z_) << new_line_;
         prefix << ";SLICE_UUID:" << slice_uuid_ << new_line_;
 
@@ -1003,11 +1003,11 @@ void GCodeExport::writeDelay(const Duration& time_amount)
 
 void GCodeExport::writeTravel(const Point2LL& p, const Velocity& speed)
 {
-    writeTravel(Point3LL(p.X, p.Y, current_layer_z_), speed);
+    writeTravel(Point3LL(p.x, p.y, current_layer_z_), speed);
 }
 void GCodeExport::writeExtrusion(const Point2LL& p, const Velocity& speed, double extrusion_mm3_per_mm, PrintFeatureType feature, bool update_extrusion_offset)
 {
-    writeExtrusion(Point3LL(p.X, p.Y, current_layer_z_), speed, extrusion_mm3_per_mm, feature, update_extrusion_offset);
+    writeExtrusion(Point3LL(p.x, p.y, current_layer_z_), speed, extrusion_mm3_per_mm, feature, update_extrusion_offset);
 }
 
 void GCodeExport::writeTravel(const Point3LL& p, const Velocity& speed, const std::optional<double> retract_distance)
@@ -1088,7 +1088,7 @@ void GCodeExport::writeMoveBFB(const int x, const int y, const int z, const Velo
                 = 1.0; // 1.0 used as stub; BFB doesn't use the actual retraction amount; it performs retraction on the firmware automatically
         }
     }
-    *output_stream_ << "G1 X" << MMtoStream{ gcode_pos.X } << " Y" << MMtoStream{ gcode_pos.Y } << " Z" << MMtoStream{ z };
+    *output_stream_ << "G1 X" << MMtoStream{ gcode_pos.x } << " Y" << MMtoStream{ gcode_pos.y } << " Z" << MMtoStream{ z };
     *output_stream_ << " F" << PrecisionedDouble{ 1, fspeed } << new_line_;
 
     current_position_ = Point3LL(x, y, z);
@@ -1219,14 +1219,14 @@ void GCodeExport::writeFXYZE(
     }
 
     Point2LL gcode_pos = getGcodePos(x, y, current_extruder_);
-    total_bounding_box_.include(Point3LL(gcode_pos.X, gcode_pos.Y, z));
+    total_bounding_box_.include(Point3LL(gcode_pos.x, gcode_pos.y, z));
 
     // This is done intentionally to include both X and Y in case of a change in either of them.
     // To prevent any potential issues with machines with custom FW or processing scripts that require both X and Y to be present for a move, even if only one of them is changing.
     if (x != current_position_.x_ || y != current_position_.y_)
     {
         any_written = true;
-        *output_stream_ << " X" << MMtoStream{ gcode_pos.X } << " Y" << MMtoStream{ gcode_pos.Y };
+        *output_stream_ << " X" << MMtoStream{ gcode_pos.x } << " Y" << MMtoStream{ gcode_pos.y };
     }
 
     if (z != current_position_.z_)
@@ -1254,7 +1254,7 @@ void GCodeExport::writeFXYZE(
     if (! any_written)
     {
         // Just write XY in case absolutely nothing else changed.
-        *output_stream_ << " X" << MMtoStream{ gcode_pos.X } << " Y" << MMtoStream{ gcode_pos.Y };
+        *output_stream_ << " X" << MMtoStream{ gcode_pos.x } << " Y" << MMtoStream{ gcode_pos.y };
         spdlog::warn("No axis-value (F,X,Y,Z,E) changed, but write-move requested; outputting XY anyway.\n");
     }
     *output_stream_ << new_line_;
@@ -2115,10 +2115,10 @@ void GCodeExport::finalize(const std::string& end_code, PrintInformation& print_
     extra_global_settings.emplace("filament_cost", filaments_costs);
 
     const AABB& initial_layer_bb = print_info.initial_layer_bb;
-    extra_global_settings.emplace("initial_layer_bb_min_x", intToMm(initial_layer_bb.min_.X));
-    extra_global_settings.emplace("initial_layer_bb_max_x", intToMm(initial_layer_bb.max_.X));
-    extra_global_settings.emplace("initial_layer_bb_min_y", intToMm(initial_layer_bb.min_.Y));
-    extra_global_settings.emplace("initial_layer_bb_max_y", intToMm(initial_layer_bb.max_.Y));
+    extra_global_settings.emplace("initial_layer_bb_min_x", intToMm(initial_layer_bb.min_.x));
+    extra_global_settings.emplace("initial_layer_bb_max_x", intToMm(initial_layer_bb.max_.x));
+    extra_global_settings.emplace("initial_layer_bb_min_y", intToMm(initial_layer_bb.min_.y));
+    extra_global_settings.emplace("initial_layer_bb_max_y", intToMm(initial_layer_bb.max_.y));
     extra_global_settings.emplace("initial_layer_bb_width", intToMm(initial_layer_bb.width()));
     extra_global_settings.emplace("initial_layer_bb_height", intToMm(initial_layer_bb.height()));
 

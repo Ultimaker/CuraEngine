@@ -20,8 +20,8 @@ TEST(IntPointTest, TestConstantBoundaries)
     static_assert(point_min == std::numeric_limits<coord_t>::min());
     static_assert(point_max == std::numeric_limits<coord_t>::max());
     static_assert(no_index == std::numeric_limits<size_t>::max());
-    EXPECT_EQ(no_point.X, point_min);
-    EXPECT_EQ(no_point.Y, point_min);
+    EXPECT_EQ(no_point.x, point_min);
+    EXPECT_EQ(no_point.y, point_min);
 }
 
 TEST(IntPointTest, TestRotationMatrix)
@@ -42,7 +42,7 @@ TEST(IntPointTest, TestRotationMatrix)
 
 TEST(IntPointTest, TestSize)
 {
-    ASSERT_EQ(sizeof(Point2LL::X), sizeof(coord_t));
+    ASSERT_EQ(sizeof(Point2LL::x), sizeof(coord_t));
     ASSERT_LE(sizeof(coord_t), sizeof(int64_t));
 }
 

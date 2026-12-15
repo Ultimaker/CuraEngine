@@ -257,7 +257,7 @@ private:
     types::geometry::Shape safeOffset(
         const types::geometry::Shape& me,
         types::coord_t distance,
-        ClipperLib::JoinType jt,
+        Clipper2Lib::JoinType jt,
         types::coord_t max_safe_step_distance,
         const types::geometry::Shape& collision) const;
 

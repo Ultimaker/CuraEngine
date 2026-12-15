@@ -74,7 +74,7 @@ public:
      * \brief Constructor with an existing list of points
      * \param explicitly_closed Specify whether the given points form an explicitly closed line
      */
-    explicit ClosedPolyline(const ClipperLib::Path& points, bool explicitly_closed)
+    explicit ClosedPolyline(const Clipper2Lib::Path64& points, bool explicitly_closed)
         : Polyline{ points }
         , explicitly_closed_{ explicitly_closed }
     {
@@ -84,7 +84,7 @@ public:
      * \brief Constructor that takes ownership of the given list of points
      * \param explicitly_closed Specify whether the given points form an explicitly closed line
      */
-    explicit ClosedPolyline(ClipperLib::Path&& points, bool explicitly_closed)
+    explicit ClosedPolyline(Clipper2Lib::Path64&& points, bool explicitly_closed)
         : Polyline{ std::move(points) }
         , explicitly_closed_{ explicitly_closed }
     {
@@ -104,7 +104,7 @@ public:
     /*! @see Polyline::isValid() */
     [[nodiscard]] bool isValid() const override;
 
-    void addPath(ClipperLib::Clipper& clipper, ClipperLib::PolyType poly_typ) const override;
+    void addPath(Clipper& clipper, Clipper2Lib::PathType poly_typ) const override;
 
     ClosedPolyline& operator=(const ClosedPolyline& other) = default;
 
@@ -133,7 +133,7 @@ public:
      */
     [[nodiscard]] bool inside(const Point2LL& p, bool border_result = false) const;
 
-    [[nodiscard]] bool inside(const ClipperLib::Path& polygon) const;
+    [[nodiscard]] bool inside(const Clipper2Lib::Path64& polygon) const;
 
     /*!
      * \brief Converts the closed polyline to an open polyline which happens to have its end and start points at the same

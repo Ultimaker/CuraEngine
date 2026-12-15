@@ -24,10 +24,10 @@ double getAngleLeft(const Point2LL& a, const Point2LL& b, const Point2LL& c)
     const Point2LL ba = a - b;
     const Point2LL bc = c - b;
     const coord_t dott = types::geometry::dot(ba, bc); // dot product
-    const coord_t det = ba.X * bc.Y - ba.Y * bc.X; // determinant
+    const coord_t det = ba.x * bc.y - ba.y * bc.x; // determinant
     if (det == 0)
     {
-        if ((ba.X != 0 && (ba.X > 0) == (bc.X > 0)) || (ba.X == 0 && (ba.Y > 0) == (bc.Y > 0)))
+        if ((ba.x != 0 && (ba.x > 0) == (bc.x > 0)) || (ba.x == 0 && (ba.y > 0) == (bc.y > 0)))
         {
             return 0; // pointy bit
         }
@@ -161,22 +161,22 @@ std::pair<Point2LL, Point2LL> getClosestConnection(Point2LL a1, Point2LL a2, Poi
 
 bool lineSegmentsCollide(const Point2LL& a_from_transformed, const Point2LL& a_to_transformed, Point2LL b_from_transformed, Point2LL b_to_transformed)
 {
-    assert(std::abs(a_from_transformed.Y - a_to_transformed.Y) < 2 && "line a is supposed to be transformed to be aligned with the X axis!");
-    assert(a_from_transformed.X - 2 <= a_to_transformed.X && "line a is supposed to be aligned with X axis in positive direction!");
-    if ((b_from_transformed.Y >= a_from_transformed.Y && b_to_transformed.Y <= a_from_transformed.Y)
-        || (b_to_transformed.Y >= a_from_transformed.Y && b_from_transformed.Y <= a_from_transformed.Y))
+    assert(std::abs(a_from_transformed.y - a_to_transformed.y) < 2 && "line a is supposed to be transformed to be aligned with the X axis!");
+    assert(a_from_transformed.x - 2 <= a_to_transformed.x && "line a is supposed to be aligned with X axis in positive direction!");
+    if ((b_from_transformed.y >= a_from_transformed.y && b_to_transformed.y <= a_from_transformed.y)
+        || (b_to_transformed.y >= a_from_transformed.y && b_from_transformed.y <= a_from_transformed.y))
     {
-        if (b_to_transformed.Y == b_from_transformed.Y)
+        if (b_to_transformed.y == b_from_transformed.y)
         {
-            if (b_to_transformed.X < b_from_transformed.X)
+            if (b_to_transformed.x < b_from_transformed.x)
             {
-                std::swap(b_to_transformed.X, b_from_transformed.X);
+                std::swap(b_to_transformed.x, b_from_transformed.x);
             }
-            if (b_from_transformed.X > a_to_transformed.X)
+            if (b_from_transformed.x > a_to_transformed.x)
             {
                 return false;
             }
-            if (b_to_transformed.X < a_from_transformed.X)
+            if (b_to_transformed.x < a_from_transformed.x)
             {
                 return false;
             }
@@ -185,8 +185,8 @@ bool lineSegmentsCollide(const Point2LL& a_from_transformed, const Point2LL& a_t
         else
         {
             const coord_t x
-                = b_from_transformed.X + (b_to_transformed.X - b_from_transformed.X) * (a_from_transformed.Y - b_from_transformed.Y) / (b_to_transformed.Y - b_from_transformed.Y);
-            if (x >= a_from_transformed.X && x <= a_to_transformed.X)
+                = b_from_transformed.x + (b_to_transformed.x - b_from_transformed.x) * (a_from_transformed.y - b_from_transformed.y) / (b_to_transformed.y - b_from_transformed.y);
+            if (x >= a_from_transformed.x && x <= a_to_transformed.x)
             {
                 return true;
             }
@@ -257,7 +257,7 @@ coord_t getDistFromLine(const Point2LL& p, const Point2LL& a, const Point2LL& b)
     {
         return types::geometry::vSize(vap);
     }
-    const coord_t area_times_two = std::abs((p.X - b.X) * (p.Y - a.Y) + (a.X - p.X) * (p.Y - b.Y)); // Shoelace formula, factored
+    const coord_t area_times_two = std::abs((p.x - b.x) * (p.y - a.y) + (a.x - p.x) * (p.y - b.y)); // Shoelace formula, factored
     const coord_t px_size = area_times_two / ab_size;
     return px_size;
 }
@@ -266,7 +266,7 @@ Point2LL getBisectorVector(const Point2LL& intersect, const Point2LL& a, const P
 {
     const auto a0 = a - intersect;
     const auto b0 = b - intersect;
-    return (((a0 * vec_len) / std::max(1LL, types::geometry::vSize(a0))) + ((b0 * vec_len) / std::max(1LL, types::geometry::vSize(b0)))) / 2;
+    return (((a0 * vec_len) / std::max<coord_t>(1, types::geometry::vSize(a0))) + ((b0 * vec_len) / std::max<coord_t>(1, types::geometry::vSize(b0)))) / 2;
 }
 
 Point3Matrix rotateAround(const Point2LL& middle, double rotation)
@@ -278,12 +278,12 @@ Point3Matrix rotateAround(const Point2LL& middle, double rotation)
 
 bool lineLineIntersection(const Point2LL& p1, const Point2LL& p2, const Point2LL& p3, const Point2LL& p4, float& t, float& u)
 {
-    const float x1mx2 = p1.X - p2.X;
-    const float x1mx3 = p1.X - p3.X;
-    const float x3mx4 = p3.X - p4.X;
-    const float y1my2 = p1.Y - p2.Y;
-    const float y1my3 = p1.Y - p3.Y;
-    const float y3my4 = p3.Y - p4.Y;
+    const float x1mx2 = p1.x - p2.x;
+    const float x1mx3 = p1.x - p3.x;
+    const float x3mx4 = p3.x - p4.x;
+    const float y1my2 = p1.y - p2.y;
+    const float y1my3 = p1.y - p3.y;
+    const float y3my4 = p3.y - p4.y;
 
     t = x1mx3 * y3my4 - y1my3 * x3mx4;
     u = x1mx3 * y1my2 - y1my3 * x1mx2;
@@ -313,7 +313,7 @@ bool lineLineIntersection(const Point2LL& a, const Point2LL& b, const Point2LL& 
         return false;
     }
     const Point2LL result = a + (b - a) * t;
-    if (std::abs(result.X) > std::numeric_limits<int32_t>::max() || std::abs(result.Y) > std::numeric_limits<int32_t>::max())
+    if (std::abs(result.x) > std::numeric_limits<int32_t>::max() || std::abs(result.y) > std::numeric_limits<int32_t>::max())
     {
         // Intersection is so far away that it could lead to integer overflows.
         // Even though the lines aren't 100% parallel, it's better to pretend they are. They are practically parallel.
@@ -325,35 +325,35 @@ bool lineLineIntersection(const Point2LL& a, const Point2LL& b, const Point2LL& 
 
 std::optional<coord_t> lineHorizontalLineIntersection(const Point2LL& p1, const Point2LL& p2, const coord_t line_y)
 {
-    if (p1.Y == p2.Y)
+    if (p1.y == p2.y)
     {
         // Line is also horizontal, can't find a proper intersection
         return std::nullopt;
     }
 
-    if (p1.X == p2.X)
+    if (p1.x == p2.x)
     {
         // Line is vertical
-        return p1.X;
+        return p1.x;
     }
 
-    if (line_y == p1.Y)
+    if (line_y == p1.y)
     {
-        return p1.X;
+        return p1.x;
     }
-    if (line_y == p2.Y)
+    if (line_y == p2.y)
     {
-        return p2.X;
+        return p2.x;
     }
 
-    const double coeff_a = static_cast<double>(p2.Y - p1.Y) / (p2.X - p1.X);
-    const double coeff_b = p1.Y - coeff_a * p1.X;
+    const double coeff_a = static_cast<double>(p2.y - p1.y) / (p2.x - p1.x);
+    const double coeff_b = p1.y - coeff_a * p1.x;
     return std::llrint((line_y - coeff_b) / coeff_a);
 }
 
 std::optional<coord_t> segmentHorizontalLineIntersection(const Point2LL& p1, const Point2LL& p2, const coord_t line_y)
 {
-    const auto [min_y, max_y] = std::minmax(p1.Y, p2.Y);
+    const auto [min_y, max_y] = std::minmax(p1.y, p2.y);
 
     if (min_y > line_y || max_y < line_y)
     {

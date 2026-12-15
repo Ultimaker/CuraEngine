@@ -263,11 +263,11 @@ coord_t SkirtBrim::generateOffset(const Offset& offset, Shape& covered_area, std
                 const double area = polygon.area();
                 if (area > 0 && offset.outside_)
                 {
-                    brim.push_back(polygon.offset(offset_value, ClipperLib::jtRound));
+                    brim.push_back(polygon.offset(offset_value, Clipper2Lib::JoinType::Round));
                 }
                 else if (area < 0 && offset.inside_)
                 {
-                    brim.push_back(polygon.offset(-offset_value, ClipperLib::jtRound));
+                    brim.push_back(polygon.offset(-offset_value, Clipper2Lib::JoinType::Round));
                 }
             }
         }
@@ -277,7 +277,7 @@ coord_t SkirtBrim::generateOffset(const Offset& offset, Shape& covered_area, std
         const int reference_idx = std::get<int>(offset.reference_outline_or_index_);
         const coord_t offset_dist = extruder_config.line_width_;
 
-        brim.push_back(storage_.skirt_brim[offset.extruder_nr_][reference_idx].offset(offset_dist, ClipperLib::jtRound));
+        brim.push_back(storage_.skirt_brim[offset.extruder_nr_][reference_idx].offset(offset_dist, Clipper2Lib::JoinType::Round));
     }
 
     // limit brim lines to allowed areas, stitch them and store them in the result
@@ -286,7 +286,7 @@ coord_t SkirtBrim::generateOffset(const Offset& offset, Shape& covered_area, std
     OpenLinesSet brim_lines = allowed_areas_per_extruder[offset.extruder_nr_].intersection(brim, false);
     length_added = brim_lines.length();
 
-    Shape newly_covered = brim_lines.offset(extruder_config.line_width_ / 2 + 10, ClipperLib::jtRound);
+    Shape newly_covered = brim_lines.offset(extruder_config.line_width_ / 2 + 10, Clipper2Lib::JoinType::Round);
 
     const coord_t max_stitch_distance = extruder_config.line_width_;
     MixedPolylineStitcher::stitch(brim_lines, result, max_stitch_distance);
@@ -409,13 +409,13 @@ SkirtBrim::Outline SkirtBrim::getFirstLayerOutline(const int extruder_nr /* = -1
                     double area = polygon.area();
                     if (area > 0 && reference_extruder_config.outside_polys_)
                     {
-                        outset = polygon.offset(offset, ClipperLib::jtRound);
+                        outset = polygon.offset(offset, Clipper2Lib::JoinType::Round);
                         inset.push_back(polygon);
                     }
                     else if (area < 0 && reference_extruder_config.inside_polys_)
                     {
                         outset.push_back(polygon);
-                        inset = polygon.offset(-offset, ClipperLib::jtRound);
+                        inset = polygon.offset(-offset, Clipper2Lib::JoinType::Round);
                     }
 
                     outset = outset.difference(inset);
@@ -660,11 +660,11 @@ std::vector<Shape> SkirtBrim::generateAllowedAreas(const std::vector<Outline>& s
                     if (covered_area < 0)
                     {
                         // Invert offset to make holes grow inside
-                        allowed_areas.push_back(covered_surface.offset(-offset, ClipperLib::jtRound));
+                        allowed_areas.push_back(covered_surface.offset(-offset, Clipper2Lib::JoinType::Round));
                     }
                     else
                     {
-                        allowed_areas = allowed_areas.difference(covered_surface.offset(offset, ClipperLib::jtRound));
+                        allowed_areas = allowed_areas.difference(covered_surface.offset(offset, Clipper2Lib::JoinType::Round));
                     }
                 }
 
@@ -674,8 +674,8 @@ std::vector<Shape> SkirtBrim::generateAllowedAreas(const std::vector<Outline>& s
         }
 
         // Anyway, don't allow a brim/skirt to grow inside itself, which may happen e.g. with ooze shield+skirt
-        allowed_areas = allowed_areas.difference(starting_outlines[extruder_nr].gapped.offset(extruder_config.gap_ - 50, ClipperLib::jtRound));
-        allowed_areas = allowed_areas.difference(starting_outlines[extruder_nr].touching.offset(-50, ClipperLib::jtRound));
+        allowed_areas = allowed_areas.difference(starting_outlines[extruder_nr].gapped.offset(extruder_config.gap_ - 50, Clipper2Lib::JoinType::Round));
+        allowed_areas = allowed_areas.difference(starting_outlines[extruder_nr].touching.offset(-50, Clipper2Lib::JoinType::Round));
     }
 
     return allowed_areas_per_extruder;
@@ -774,7 +774,7 @@ void SkirtBrim::generateSupportBrim()
         constexpr bool include_prime_tower = false;
         constexpr bool external_polys_only = false;
         const Shape outside_exclusion_area
-            = storage_.getLayerOutlines(0, include_support, include_prime_tower, external_polys_only).offset(support_xy_distance, ClipperLib::jtRound);
+            = storage_.getLayerOutlines(0, include_support, include_prime_tower, external_polys_only).offset(support_xy_distance, Clipper2Lib::JoinType::Round);
 
         generateSupportOutsideBrim(support_outline, base_outside_width, brim_line_width, outside_exclusion_area);
     }

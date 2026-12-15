@@ -5,11 +5,11 @@
 
 /**
 The integer point classes are used as soon as possible and represent microns in 2D or 3D space.
-Integer points are used to avoid floating point rounding errors, and because ClipperLib uses them.
+Integer points are used to avoid floating point rounding errors, and because Clipper uses them.
 */
 #include <cmath>
 #include <limits>
-#include <polyclipping/clipper.hpp>
+#include <clipper2/clipper.h>
 
 #include "types/AngleDegrees.h"
 #include "types/AngleRadians.h"
@@ -24,8 +24,8 @@ using types::lerp;
 
 class Point3LL;
 
-/* 64bit Points are used mostly throughout the code, these are the 2D points from ClipperLib */
-using Point2LL = ClipperLib::IntPoint;
+/* 64bit Points are used mostly throughout the code, these are the 2D points from Clipper2 */
+using Point2LL = Clipper2Lib::Point64;
 
 inline constexpr coord_t point_min = std::numeric_limits<coord_t>::min();
 inline constexpr coord_t point_max = std::numeric_limits<coord_t>::max();
@@ -33,30 +33,17 @@ inline constexpr coord_t point_max = std::numeric_limits<coord_t>::max();
 static Point2LL no_point(point_min, point_min);
 
 /* Extra operators to make it easier to do math with the 64bit Point objects */
-static inline Point2LL operator-(const Point2LL& p0)
-{
-    return { -p0.X, -p0.Y };
-}
-
-static inline Point2LL operator+(const Point2LL& p0, const Point2LL& p1)
-{
-    return { p0.X + p1.X, p0.Y + p1.Y };
-}
-
-static inline Point2LL operator-(const Point2LL& p0, const Point2LL& p1)
-{
-    return { p0.X - p1.X, p0.Y - p1.Y };
-}
+/* Unary minus, binary plus and minus, equality and inequality are provided by Clipper2Lib::Point64 */
 
 static inline Point2LL operator*(const Point2LL& p0, const types::coord_t i)
 {
-    return { p0.X * i, p0.Y * i };
+    return { p0.x * i, p0.y * i };
 }
 
 template<types::numeric T> // Use only for numeric types.
 static inline Point2LL operator*(const Point2LL& p0, const T i)
 {
-    return { std::llrint(static_cast<T>(p0.X) * i), std::llrint(static_cast<T>(p0.Y) * i) };
+    return { std::llrint(static_cast<T>(p0.x) * i), std::llrint(static_cast<T>(p0.y) * i) };
 }
 
 template<types::numeric T>
@@ -67,62 +54,54 @@ static inline Point2LL operator*(const T i, const Point2LL& p0)
 
 static inline Point2LL operator/(const Point2LL& p0, const types::coord_t i)
 {
-    return { p0.X / i, p0.Y / i };
+    return { p0.x / i, p0.y / i };
 }
 
 static inline Point2LL operator/(const Point2LL& p0, const Point2LL& p1)
 {
-    return { p0.X / p1.X, p0.Y / p1.Y };
+    return { p0.x / p1.x, p0.y / p1.y };
 }
 
 static inline Point2LL operator%(const Point2LL& p0, const types::coord_t i)
 {
-    return { p0.X % i, p0.Y % i };
+    return { p0.x % i, p0.y % i };
 }
 
 static inline Point2LL& operator+=(Point2LL& p0, const Point2LL& p1)
 {
-    p0.X += p1.X;
-    p0.Y += p1.Y;
+    p0.x += p1.x;
+    p0.y += p1.y;
     return p0;
 }
 
 static inline Point2LL& operator-=(Point2LL& p0, const Point2LL& p1)
 {
-    p0.X -= p1.X;
-    p0.Y -= p1.Y;
+    p0.x -= p1.x;
+    p0.y -= p1.y;
     return p0;
 }
 
-/* ***** NOTE *****
-   TL;DR: DO NOT implement operators *= and /= because of the default values in ClipperLib::IntPoint's constructor.
 
-   We DO NOT implement operators *= and /= because the class Point is essentially a ClipperLib::IntPoint and it has a
-   constructor IntPoint(int x = 0, int y = 0), and this causes problems. If you implement *= as *=(int) and when you
-   do "Point a = a * 5", you probably intend to do "a.x *= 5" and "a.y *= 5", but with that constructor, it will create
-   an IntPoint(5, y = 0) and you end up with wrong results.
- */
-
-// static inline bool operator==(const Point& p0, const Point& p1) { return p0.X==p1.X&&p0.Y==p1.Y; }
-// static inline bool operator!=(const Point& p0, const Point& p1) { return p0.X!=p1.X||p0.Y!=p1.Y; }
+// static inline bool operator==(const Point& p0, const Point& p1) { return p0.x==p1.x&&p0.y==p1.y; }
+// static inline bool operator!=(const Point& p0, const Point& p1) { return p0.x!=p1.x||p0.y!=p1.y; }
 
 static inline types::coord_t vSize2(const Point2LL& p0)
 {
-    return p0.X * p0.X + p0.Y * p0.Y;
+    return p0.x * p0.x + p0.y * p0.y;
 }
 
 static inline double vSize2f(const Point2LL& p0)
 {
-    return static_cast<double>(p0.X) * static_cast<double>(p0.X) + static_cast<double>(p0.Y) * static_cast<double>(p0.Y);
+    return static_cast<double>(p0.x) * static_cast<double>(p0.x) + static_cast<double>(p0.y) * static_cast<double>(p0.y);
 }
 
 static inline bool shorterThan(const Point2LL& p0, const types::coord_t len)
 {
-    if (p0.X > len || p0.X < -len)
+    if (p0.x > len || p0.x < -len)
     {
         return false;
     }
-    if (p0.Y > len || p0.Y < -len)
+    if (p0.y > len || p0.y < -len)
     {
         return false;
     }
@@ -141,8 +120,8 @@ static inline types::coord_t vSizef(const Point2LL& p0)
 
 static inline double vSizeMM(const Point2LL& p0)
 {
-    double fx = intToMm(p0.X);
-    double fy = intToMm(p0.Y);
+    double fx = intToMm(p0.x);
+    double fy = intToMm(p0.y);
     return std::sqrt(fx * fx + fy * fy);
 }
 
@@ -151,33 +130,33 @@ static inline Point2LL normal(const Point2LL& p0, types::coord_t length)
     const types::coord_t len{ vSize(p0) };
     if (len < 1)
     {
-        return { length, 0 };
+        return { length, types::coord_t{ 0 } };
     }
     return p0 * length / len;
 }
 
 static inline Point2LL turn90CCW(const Point2LL& p0)
 {
-    return { -p0.Y, p0.X };
+    return { -p0.y, p0.x };
 }
 
 static inline Point2LL rotate(const Point2LL& p0, double angle)
 {
     const double cos_component = std::cos(angle);
     const double sin_component = std::sin(angle);
-    const auto x = static_cast<double>(p0.X);
-    const auto y = static_cast<double>(p0.Y);
+    const auto x = static_cast<double>(p0.x);
+    const auto y = static_cast<double>(p0.y);
     return { std::llrint(cos_component * x - sin_component * y), std::llrint(sin_component * x + cos_component * y) };
 }
 
 static inline types::coord_t dot(const Point2LL& p0, const Point2LL& p1)
 {
-    return p0.X * p1.X + p0.Y * p1.Y;
+    return p0.x * p1.x + p0.y * p1.y;
 }
 
 static inline types::coord_t cross(const Point2LL& p0, const Point2LL& p1)
 {
-    return p0.X * p1.Y - p0.Y * p1.X;
+    return p0.x * p1.y - p0.y * p1.x;
 }
 
 // Identity function, used to be able to make templated algorithms where the input is sometimes points, sometimes things that contain or can be converted to points.
@@ -188,7 +167,7 @@ static inline const Point2LL& make_point(const Point2LL& p)
 
 static inline const types::AngleRadians angle_rad(const Point2LL& p)
 {
-    return std::atan2(p.Y, p.X);
+    return std::atan2(p.y, p.x);
 }
 
 static inline const types::AngleDegrees angle_deg(const Point2LL& p)
@@ -210,13 +189,13 @@ Point2LL operator-(const Point2LL& p2, const Point3LL& p3);
 
 inline Point2LL lerp(const Point2LL& a, const Point2LL& b, const double t)
 {
-    return Point2LL(lerp(a.X, b.X, t), lerp(a.Y, b.Y, t));
+    return Point2LL(lerp(a.x, b.x, t), lerp(a.y, b.y, t));
 }
 
 /*! Returns true if the points are equal or close enough to each other to be considered equal */
 inline bool fuzzy_equal(const Point2LL& a, const Point2LL& b)
 {
-    return fuzzy_equal(a.X, b.X) && fuzzy_equal(a.Y, b.Y);
+    return fuzzy_equal(a.x, b.x) && fuzzy_equal(a.y, b.y);
 }
 
 } // namespace curaengine::types::geometry
@@ -230,25 +209,23 @@ struct hash<::curaengine::types::geometry::Point2LL>
     {
         static int prime = 31;
         int result = 89;
-        result = static_cast<int>(result * prime + pp.X);
-        result = static_cast<int>(result * prime + pp.Y);
+        result = static_cast<int>(result * prime + pp.x);
+        result = static_cast<int>(result * prime + pp.y);
         return static_cast<size_t>(result);
     }
 };
 } // namespace std
 
-namespace ClipperLib
+namespace Clipper2Lib
 {
-using ::curaengine::types::geometry::operator+;
-using ::curaengine::types::geometry::operator-;
 using ::curaengine::types::geometry::operator*;
 using ::curaengine::types::geometry::operator/;
 using ::curaengine::types::geometry::operator%;
 using ::curaengine::types::geometry::operator+=;
 using ::curaengine::types::geometry::operator-=;
 
-inline bool operator<(const IntPoint& lhs, const IntPoint& rhs)
+inline bool operator<(const Point64& lhs, const Point64& rhs)
 {
-    return lhs.X < rhs.X || (lhs.X == rhs.X && lhs.Y < rhs.Y);
+    return lhs.x < rhs.x || (lhs.x == rhs.x && lhs.y < rhs.y);
 }
-} // namespace ClipperLib
+} // namespace Clipper2Lib

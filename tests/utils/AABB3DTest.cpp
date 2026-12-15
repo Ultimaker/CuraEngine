@@ -3,8 +3,6 @@
 
 #include "types/geometry/AABB3D.h"
 
-#include <polyclipping/clipper.hpp>
-
 #include <gtest/gtest.h>
 
 #include "types/Coord_t.h"

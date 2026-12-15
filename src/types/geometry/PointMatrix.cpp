@@ -34,8 +34,8 @@ PointMatrix::PointMatrix(const AngleRadians& rotation)
 
 PointMatrix::PointMatrix(const Point2LL& p)
 {
-    matrix[0] = static_cast<double>(p.X);
-    matrix[1] = static_cast<double>(p.Y);
+    matrix[0] = static_cast<double>(p.x);
+    matrix[1] = static_cast<double>(p.y);
     double f = std::sqrt((matrix[0] * matrix[0]) + (matrix[1] * matrix[1]));
     matrix[0] /= f;
     matrix[1] /= f;
@@ -53,15 +53,15 @@ PointMatrix PointMatrix::scale(double s)
 
 Point2LL PointMatrix::apply(const Point2LL& p) const
 {
-    const auto x = static_cast<double>(p.X);
-    const auto y = static_cast<double>(p.Y);
+    const auto x = static_cast<double>(p.x);
+    const auto y = static_cast<double>(p.y);
     return { std::llrint(x * matrix[0] + y * matrix[1]), std::llrint(x * matrix[2] + y * matrix[3]) };
 }
 
 Point2LL PointMatrix::unapply(const Point2LL& p) const
 {
-    const auto x = static_cast<double>(p.X);
-    const auto y = static_cast<double>(p.Y);
+    const auto x = static_cast<double>(p.x);
+    const auto y = static_cast<double>(p.y);
     return { std::llrint(x * matrix[0] + y * matrix[2]), std::llrint(x * matrix[1] + y * matrix[3]) };
 }
 

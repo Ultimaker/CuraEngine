@@ -193,20 +193,20 @@ std::map<uint8_t, Mesh> makeMeshesFromVoxelsGrid(const VoxelGrid& voxel_grid, co
     const double half_res_y = voxel_grid.getResolution().y_ / 2;
     std::array<OpenLinesSet, 16> marching_segments = {
         OpenLinesSet(), // This case is empty
-        OpenLinesSet{ OpenPolyline({ Point2LL(0, half_res_y), Point2LL(half_res_x, 0) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(-half_res_x, 0), Point2LL(0, half_res_y) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(-half_res_x, 0), Point2LL(half_res_x, 0) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(half_res_x, 0), Point2LL(0, -half_res_y) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(0, half_res_y), Point2LL(0, -half_res_y) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(-half_res_x, 0), Point2LL(0, half_res_y) }), OpenPolyline({ Point2LL(half_res_x, 0), Point2LL(0, -half_res_y) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(-half_res_x, 0), Point2LL(0, -half_res_y) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(0, -half_res_y), Point2LL(-half_res_x, 0) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(0, -half_res_y), Point2LL(-half_res_x, 0) }), OpenPolyline({ Point2LL(0, half_res_y), Point2LL(half_res_x, 0) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(0, -half_res_y), Point2LL(0, half_res_y) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(0, -half_res_y), Point2LL(half_res_x, 0) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(half_res_x, 0), Point2LL(-half_res_x, 0) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(0, half_res_y), Point2LL(-half_res_x, 0) }) },
-        OpenLinesSet{ OpenPolyline({ Point2LL(half_res_x, 0), Point2LL(0, half_res_y) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(0.0, half_res_y), Point2LL(half_res_x, 0.0) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(-half_res_x, 0.0), Point2LL(0.0, half_res_y) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(-half_res_x, 0.0), Point2LL(half_res_x, 0.0) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(half_res_x, 0.0), Point2LL(0.0, -half_res_y) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(0.0, half_res_y), Point2LL(0.0, -half_res_y) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(-half_res_x, 0.0), Point2LL(0.0, half_res_y) }), OpenPolyline({ Point2LL(half_res_x, 0.0), Point2LL(0.0, -half_res_y) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(-half_res_x, 0.0), Point2LL(0.0, -half_res_y) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(0.0, -half_res_y), Point2LL(-half_res_x, 0.0) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(0.0, -half_res_y), Point2LL(-half_res_x, 0.0) }), OpenPolyline({ Point2LL(0.0, half_res_y), Point2LL(half_res_x, 0.0) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(0.0, -half_res_y), Point2LL(0.0, half_res_y) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(0.0, -half_res_y), Point2LL(half_res_x, 0.0) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(half_res_x, 0.0), Point2LL(-half_res_x, 0.0) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(0.0, half_res_y), Point2LL(-half_res_x, 0.0) }) },
+        OpenLinesSet{ OpenPolyline({ Point2LL(half_res_x, 0.0), Point2LL(0.0, half_res_y) }) },
         OpenLinesSet(), // This case is empty
     };
 

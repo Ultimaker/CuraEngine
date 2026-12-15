@@ -167,7 +167,7 @@ std::vector<Point2LL> discretizeParabola(const Point2LL& p, const Segment& segme
     bool add_marking_start = msx * dir > (sx - px) * dir && msx * dir < (ex - px) * dir;
     bool add_marking_end = mex * dir > (sx - px) * dir && mex * dir < (ex - px) * dir;
 
-    const Point2LL apex = rot.unapply(Point2LL(0, d / 2)) + pxx;
+    const Point2LL apex = rot.unapply(Point2LL(coord_t{ 0 }, d / 2)) + pxx;
     // Only at the apex point if the projected start and end points
     // are more than 10 microns away from the projected apex
     bool add_apex = (sx - px) * dir < -10 && (ex - px) * dir > 10;
@@ -287,7 +287,7 @@ void discretize(const Point2LL& point, const Segment& segment, const coord_t max
 
         // Compute coordinates of the point of the parabola that is
         // furthest from the current line segment.
-        const coord_t mid_x = new_vec.Y * rot_y / new_vec.X + rot_x;
+        const coord_t mid_x = new_vec.y * rot_y / new_vec.x + rot_x;
         const coord_t mid_y = parabolaY(mid_x, rot_x, rot_y);
         Point2LL mid_vec = Point2LL(mid_x, mid_y) - cur;
 
@@ -299,8 +299,8 @@ void discretize(const Point2LL& point, const Segment& segment, const coord_t max
         {
             // Distance between parabola and line segment is less than max_dist.
             point_stack.pop();
-            const coord_t inter_x = (segm_vec.X * new_.X - segm_vec.Y * new_.Y) / segment_length2 + segment.from().X;
-            const coord_t inter_y = (segm_vec.X * new_.Y + segm_vec.Y * new_.X) / segment_length2 + segment.from().Y;
+            const coord_t inter_x = (segm_vec.x * new_.x - segm_vec.y * new_.y) / segment_length2 + segment.from().x;
+            const coord_t inter_y = (segm_vec.x * new_.y + segm_vec.y * new_.x) / segment_length2 + segment.from().y;
             discretization->push_back(Point2LL(inter_x, inter_y));
             cur = new_;
         }

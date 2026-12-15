@@ -69,8 +69,8 @@ SierpinskiFill::~SierpinskiFill()
 
 void SierpinskiFill::createTree()
 {
-    Point2LL lt = Point2LL(aabb_.min_.X, aabb_.max_.Y);
-    Point2LL rb = Point2LL(aabb_.max_.X, aabb_.min_.Y);
+    Point2LL lt = Point2LL(aabb_.min_.x, aabb_.max_.y);
+    Point2LL rb = Point2LL(aabb_.max_.x, aabb_.min_.y);
 
     bool root_straight_corner_is_left = false;
     int root_depth = 1;
@@ -143,7 +143,7 @@ void SierpinskiFill::createTreeRequestedLengths(SierpinskiTriangle& triangle)
         triangle_aabb.include(triangle.a_);
         triangle_aabb.include(triangle.b_);
         triangle_aabb.include(triangle.straight_corner_);
-        AABB3D triangle_aabb3d(Point3LL(triangle_aabb.min_.X, triangle_aabb.min_.Y, 0), Point3LL(triangle_aabb.max_.X, triangle_aabb.max_.Y, 1));
+        AABB3D triangle_aabb3d(Point3LL(triangle_aabb.min_.x, triangle_aabb.min_.y, 0), Point3LL(triangle_aabb.max_.x, triangle_aabb.max_.y, 1));
         double density = density_provider_(triangle_aabb3d); // The density of the square around the triangle is a rough estimate of the density of the triangle.
         triangle.requested_length_ = density * triangle.area_ / intToMm(line_width_);
     }

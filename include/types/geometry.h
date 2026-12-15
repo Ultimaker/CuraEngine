@@ -52,8 +52,8 @@ concept point2d_ranged = ranges::range<T> && requires(T point)
 template<class T>
 concept point2d_named = requires(T point)
 {
-    requires numeric<decltype(point.X)>;
-    requires numeric<decltype(point.Y)>;
+    requires numeric<decltype(point.x)>;
+    requires numeric<decltype(point.y)>;
 };
 
 /*!

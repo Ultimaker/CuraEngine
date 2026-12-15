@@ -99,7 +99,7 @@ TEST_F(GetNearbyTest, getNearbyLine2)
     std::vector<Point2LL> input;
     for (coord_t x = 0; x < 200; x++)
     {
-        input.emplace_back(x, 95);
+        input.emplace_back(x, coord_t{ 95 });
     }
     const Point2LL target(99, 100); // Slightly shifted.
     constexpr coord_t grid_size = 10;
@@ -160,7 +160,7 @@ TEST_F(GetNearbyTest, getNearbyLine)
     std::vector<Point2LL> input;
     for (coord_t x = 0; x < 200; x++)
     {
-        input.emplace_back(x, 95);
+        input.emplace_back(x, coord_t{ 95 });
     }
     const Point2LL target(100, 100);
     constexpr coord_t grid_size = 10;
@@ -270,7 +270,7 @@ INSTANTIATE_TEST_SUITE_P(
             new Point2LL(106, 100),
             [](const typename SparsePointGridInclusive<Point2LL>::Elem& elem) -> bool
             {
-                return elem.point.X > 100;
+                return elem.point.x > 100;
             }), // With a filter.
         GetNearestParameters(std::vector<Point2LL>(), nullptr), // No points, no answer.
         GetNearestParameters(std::vector<Point2LL>({ Point2LL(100, 100) }), new Point2LL(100, 100)) // Same point as target.

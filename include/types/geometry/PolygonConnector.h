@@ -692,12 +692,12 @@ protected:
     {
         // We'll traverse the following path:
         //
-        //  <<<<<<X......X<<<<<<< to_poly
+        //  <<<<<<X......x<<<<<<< to_poly
         //        ^      v
         //        ^      v
         //        ^ a  b v bridge
         //        ^      v
-        //  >>>>>>X......X>>>>>>> from_poly
+        //  >>>>>>X......x>>>>>>> from_poly
         //
         // To do this, from_poly and to_poly might need to be traversed in reverse order. This function figures all of that out.
 

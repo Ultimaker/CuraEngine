@@ -66,7 +66,7 @@ public:
      * \brief Constructor with an existing list of points
      * \param explicitely_closed Specify whether the given points form an explicitely closed line
      */
-    explicit Polygon(const ClipperLib::Path& points, const bool explicitely_closed)
+    explicit Polygon(const Clipper2Lib::Path64& points, const bool explicitely_closed)
         : ClosedPolyline{ points, explicitely_closed }
     {
     }
@@ -75,14 +75,14 @@ public:
      * \brief Constructor that takes ownership of the given list of points
      * \param explicitely_closed Specify whether the given points form an explicitely closed line
      */
-    explicit Polygon(ClipperLib::Path&& points, const bool explicitely_closed)
+    explicit Polygon(Clipper2Lib::Path64&& points, const bool explicitely_closed)
         : ClosedPolyline{ std::move(points), explicitely_closed }
     {
     }
 
     ~Polygon() override = default;
 
-    void addPath(ClipperLib::Clipper& clipper, ClipperLib::PolyType poly_typ) const final;
+    void addPath(Clipper& clipper, Clipper2Lib::PathType poly_typ) const final;
 
     Polygon& operator=(const Polygon& other) = default;
 
@@ -97,12 +97,12 @@ public:
 
     [[nodiscard]] double area() const
     {
-        return ClipperLib::Area(getPoints());
+        return Clipper2Lib::Area(getPoints());
     }
 
     [[nodiscard]] Point2LL centerOfMass() const;
 
-    [[nodiscard]] Shape offset(int distance, ClipperLib::JoinType join_type = ClipperLib::jtMiter, double miter_limit = 1.2) const;
+    [[nodiscard]] Shape offset(int distance, Clipper2Lib::JoinType join_type = Clipper2Lib::JoinType::Miter, double miter_limit = 1.2) const;
 
     /*!
      * Smooth out small perpendicular segments and store the result in \p result.

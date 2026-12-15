@@ -29,19 +29,19 @@ bool LinePolygonsCrossings::calcScanlineCrossings(bool fail_on_unavoidable_obsta
         for (unsigned int point_idx = 0; point_idx < poly.size(); point_idx++)
         {
             Point2LL p1 = transformation_matrix_.apply(poly[point_idx]);
-            if ((p0.Y >= transformed_start_point_.Y && p1.Y <= transformed_start_point_.Y) || (p1.Y >= transformed_start_point_.Y && p0.Y <= transformed_start_point_.Y))
+            if ((p0.y >= transformed_start_point_.y && p1.y <= transformed_start_point_.y) || (p1.y >= transformed_start_point_.y && p0.y <= transformed_start_point_.y))
             { // if line segment crosses the line through the transformed start and end point (aka scanline)
-                if (p1.Y == p0.Y) // Line segment is parallel with the scanline. That means that both endpoints lie on the scanline, so they will have intersected with the adjacent
+                if (p1.y == p0.y) // Line segment is parallel with the scanline. That means that both endpoints lie on the scanline, so they will have intersected with the adjacent
                                   // line.
                 {
                     p0 = p1;
                     continue;
                 }
-                const coord_t x = p0.X + (p1.X - p0.X) * (transformed_start_point_.Y - p0.Y) / (p1.Y - p0.Y); // intersection point between line segment and the scanline
+                const coord_t x = p0.x + (p1.x - p0.x) * (transformed_start_point_.y - p0.y) / (p1.y - p0.y); // intersection point between line segment and the scanline
 
-                if (x >= transformed_start_point_.X && x <= transformed_end_point_.X)
+                if (x >= transformed_start_point_.x && x <= transformed_end_point_.x)
                 {
-                    if (! ((p1.Y == transformed_start_point_.Y && p1.Y < p0.Y) || (p0.Y == transformed_start_point_.Y && p0.Y < p1.Y)))
+                    if (! ((p1.y == transformed_start_point_.y && p1.y < p0.y) || (p0.y == transformed_start_point_.y && p0.y < p1.y)))
                     { // perform edge case only for line segments on and below the scanline, not for line segments on and above.
                         // \/ will be no crossings and /\ two, but most importantly | will be one crossing.
                         crossings_.emplace_back(poly_idx, x, point_idx);
@@ -87,12 +87,12 @@ bool LinePolygonsCrossings::lineSegmentCollidesWithBoundary()
             //
             // disregard overlapping line segments; probably the next or previous line segment is not overlapping, but will give a collision
             // when the boundary line segment fully overlaps with the line segment this edge case is not viewed as a collision
-            if (p1.Y != p0.Y
-                && ((p0.Y >= transformed_start_point_.Y && p1.Y <= transformed_start_point_.Y) || (p1.Y >= transformed_start_point_.Y && p0.Y <= transformed_start_point_.Y)))
+            if (p1.y != p0.y
+                && ((p0.y >= transformed_start_point_.y && p1.y <= transformed_start_point_.y) || (p1.y >= transformed_start_point_.y && p0.y <= transformed_start_point_.y)))
             {
-                int64_t x = p0.X + (p1.X - p0.X) * (transformed_start_point_.Y - p0.Y) / (p1.Y - p0.Y);
+                int64_t x = p0.x + (p1.x - p0.x) * (transformed_start_point_.y - p0.y) / (p1.y - p0.y);
 
-                if (x > transformed_start_point_.X && x < transformed_end_point_.X)
+                if (x > transformed_start_point_.x && x < transformed_end_point_.x)
                 {
                     return true;
                 }
@@ -155,7 +155,7 @@ void LinePolygonsCrossings::generateBasicCombingPath(const Crossing& min, const 
     // minimise the path length by measuring the length of both paths around the polygon so we can determine the shorter path
 
     const Polygon& poly = boundary_[min.poly_idx_];
-    combPath.push_back(transformation_matrix_.unapply(Point2LL(min.x_ - std::abs(dist_to_move_boundary_point_outside_), transformed_start_point_.Y)));
+    combPath.push_back(transformation_matrix_.unapply(Point2LL(min.x_ - std::abs(dist_to_move_boundary_point_outside_), transformed_start_point_.y)));
 
     // follow the path in the same direction as the winding order of the boundary polygon
     std::vector<Point2LL> fwd_points;
@@ -169,7 +169,7 @@ void LinePolygonsCrossings::generateBasicCombingPath(const Crossing& min, const 
         prev = p;
     }
 
-    const Point2LL last = transformation_matrix_.unapply(Point2LL(max.x_ + std::abs(dist_to_move_boundary_point_outside_), transformed_start_point_.Y));
+    const Point2LL last = transformation_matrix_.unapply(Point2LL(max.x_ + std::abs(dist_to_move_boundary_point_outside_), transformed_start_point_.y));
 
     if (fwd_points.size() > 0)
     {

@@ -2,7 +2,7 @@
 // CuraEngine is released under the terms of the AGPLv3 or higher.
 
 #include <cmath>
-#include <polyclipping/clipper.hpp>
+#include <clipper2/clipper.h>
 
 #include <gtest/gtest.h>
 
@@ -25,10 +25,10 @@ using namespace utils;
 class DISABLED_ClipperTest : public testing::Test
 {
 public:
-    using Paths = ClipperLib::Paths;
-    using Path = ClipperLib::Path;
-    using coord_t = ClipperLib::cInt;
-    using Point = ClipperLib::IntPoint;
+    using Paths = Clipper2Lib::Paths64;
+    using Path = Clipper2Lib::Path64;
+    using coord_t = int64_t;
+    using Point = Clipper2Lib::Point64;
 
     std::vector<Paths> all_outlines;
     std::vector<Paths> all_polylines;
@@ -96,13 +96,12 @@ public:
 
 DISABLED_ClipperTest::Paths DISABLED_ClipperTest::intersectPolylines(const Paths& outlines, const Paths& polylines)
 {
-    ClipperLib::PolyTree result_tree;
-    ClipperLib::Clipper clipper(0);
-    clipper.AddPaths(polylines, ClipperLib::ptSubject, false);
-    clipper.AddPaths(outlines, ClipperLib::ptClip, true);
-    clipper.Execute(ClipperLib::ctIntersection, result_tree);
+    Clipper2Lib::Clipper64 clipper;
+    clipper.AddOpenSubject(polylines);
+    clipper.AddClip(outlines);
+    Paths closed_result;
     Paths result;
-    ClipperLib::PolyTreeToPaths(result_tree, result);
+    clipper.Execute(Clipper2Lib::ClipType::Intersection, Clipper2Lib::FillRule::EvenOdd, closed_result, result);
     return result;
 }
 
@@ -116,7 +115,7 @@ DISABLED_ClipperTest::coord_t DISABLED_ClipperTest::calculateLength(const Paths&
         {
             if (last)
             {
-                polyline_length += std::sqrt(sq(p.X - last->X) + sq(p.Y - last->Y));
+                polyline_length += std::sqrt(sq(p.x - last->x) + sq(p.y - last->y));
             }
             last = &p;
         }

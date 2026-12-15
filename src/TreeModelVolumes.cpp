@@ -783,7 +783,7 @@ void TreeModelVolumes::calculateCollisionHolefree(const std::deque<RadiusLayerPa
                 // Logically increase the collision by increase_until_radius
                 const coord_t radius = key.first;
                 const coord_t increase_radius_ceil = ceilRadius(increase_until_radius_, false) - ceilRadius(radius, true);
-                Shape col = getCollision(increase_until_radius_, layer_idx, false).offset(epsilon - increase_radius_ceil, ClipperLib::jtRound).unionPolygons();
+                Shape col = getCollision(increase_until_radius_, layer_idx, false).offset(epsilon - increase_radius_ceil, Clipper2Lib::JoinType::Round).unionPolygons();
                 // ^^^ That last 'unionPolygons' is important as otherwise holes(in form of lines that will increase to holes in a later step) can get unioned onto the area.
                 col = simplifier_.polygon(col);
                 data[RadiusLayerPair(radius, layer_idx)] = col;
@@ -879,9 +879,9 @@ void TreeModelVolumes::calculateCollisionAvoidance(const std::deque<RadiusLayerP
             {
                 key.second = layer;
                 Shape col = getCollision(radius, layer, true);
-                latest_avoidance = safeOffset(latest_avoidance, -max_move_, ClipperLib::jtRound, -max_step_move, col);
+                latest_avoidance = safeOffset(latest_avoidance, -max_move_, Clipper2Lib::JoinType::Round, -max_step_move, col);
 
-                Shape placeable0RadiusCompensated = getAccumulatedPlaceable0(layer).offset(-std::max(radius, increase_until_radius_), ClipperLib::jtRound);
+                Shape placeable0RadiusCompensated = getAccumulatedPlaceable0(layer).offset(-std::max(radius, increase_until_radius_), Clipper2Lib::JoinType::Round);
                 latest_avoidance = latest_avoidance.difference(placeable0RadiusCompensated).unionPolygons(getCollision(radius, layer, true));
 
                 Shape next_latest_avoidance = simplifier_.polygon(latest_avoidance);
@@ -903,7 +903,7 @@ void TreeModelVolumes::calculateCollisionAvoidance(const std::deque<RadiusLayerP
 
 // Ensures offsets are only done in sizes with a max step size per offset while adding the collision offset after each step, this ensures that areas cannot glitch through walls
 // defined by the collision when offsetting to fast.
-Shape TreeModelVolumes::safeOffset(const Shape& me, coord_t distance, ClipperLib::JoinType jt, coord_t max_safe_step_distance, const Shape& collision) const
+Shape TreeModelVolumes::safeOffset(const Shape& me, coord_t distance, Clipper2Lib::JoinType jt, coord_t max_safe_step_distance, const Shape& collision) const
 {
     assert(distance * max_safe_step_distance >= 0); // Make sure they are the same sign (or one of them is null)
     const uint8_t offset_sign = utils::sign(distance);
@@ -981,7 +981,7 @@ void TreeModelVolumes::calculateAvoidance(const std::deque<RadiusLayerPair>& key
                     col = getCollision(radius, layer, true);
                 }
 
-                latest_avoidance = safeOffset(latest_avoidance, -offset_speed, ClipperLib::jtRound, -max_step_move, col);
+                latest_avoidance = safeOffset(latest_avoidance, -offset_speed, Clipper2Lib::JoinType::Round, -max_step_move, col);
                 Shape next_latest_avoidance = simplifier_.polygon(latest_avoidance);
                 latest_avoidance = next_latest_avoidance.unionPolygons(latest_avoidance);
                 // ^^^ Ensure the simplification only causes the avoidance to become larger.
@@ -1130,7 +1130,7 @@ void TreeModelVolumes::calculateAvoidanceToModel(const std::deque<RadiusLayerPai
                     col = getCollision(radius, layer, true);
                 }
 
-                latest_avoidance = safeOffset(latest_avoidance, -offset_speed, ClipperLib::jtRound, -max_step_move, col).difference(getPlaceableAreas(radius, layer));
+                latest_avoidance = safeOffset(latest_avoidance, -offset_speed, Clipper2Lib::JoinType::Round, -max_step_move, col).difference(getPlaceableAreas(radius, layer));
                 Shape next_latest_avoidance = simplifier_.polygon(latest_avoidance);
                 latest_avoidance = next_latest_avoidance.unionPolygons(latest_avoidance);
                 // ^^^ Ensure the simplification only causes the avoidance to become larger.

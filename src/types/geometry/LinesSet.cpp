@@ -125,7 +125,7 @@ coord_t LinesSet<LineType>::length() const
 template<class LineType>
 void LinesSet<LineType>::translate(const Point2LL& delta)
 {
-    if (delta.X != 0 || delta.Y != 0)
+    if (delta.x != 0 || delta.y != 0)
     {
         for (LineType& line : getLines())
         {
@@ -153,7 +153,7 @@ void LinesSet<LineType>::applyMatrix(const Point3Matrix& matrix)
 }
 
 template<>
-Shape LinesSet<ClosedPolyline>::offset(coord_t distance, ClipperLib::JoinType join_type, double miter_limit) const
+Shape LinesSet<ClosedPolyline>::offset(coord_t distance, Clipper2Lib::JoinType join_type, double miter_limit) const
 {
     if (empty())
     {
@@ -168,16 +168,16 @@ Shape LinesSet<ClosedPolyline>::offset(coord_t distance, ClipperLib::JoinType jo
         }
         return result;
     }
-    ClipperLib::Paths ret;
-    ClipperLib::ClipperOffset clipper(miter_limit, 10.0);
-    addPaths(clipper, join_type, ClipperLib::etClosedLine);
-    clipper.MiterLimit = miter_limit;
-    clipper.Execute(ret, static_cast<double>(distance));
+    Clipper2Lib::Paths64 ret;
+    Clipper2Lib::ClipperOffset clipper(miter_limit, 10.0);
+    addPaths(clipper, join_type, Clipper2Lib::EndType::Joined);
+    clipper.MiterLimit(miter_limit);
+    clipper.Execute(static_cast<double>(distance), ret);
     return Shape{ std::move(ret) };
 }
 
 template<>
-Shape LinesSet<Polygon>::offset(coord_t distance, ClipperLib::JoinType join_type, double miter_limit) const
+Shape LinesSet<Polygon>::offset(coord_t distance, Clipper2Lib::JoinType join_type, double miter_limit) const
 {
     if (empty())
     {
@@ -187,28 +187,28 @@ Shape LinesSet<Polygon>::offset(coord_t distance, ClipperLib::JoinType join_type
     {
         return { getLines() };
     }
-    ClipperLib::Paths ret;
-    ClipperLib::ClipperOffset clipper(miter_limit, 10.0);
-    Shape(getLines()).unionPolygons().addPaths(clipper, join_type, ClipperLib::etClosedPolygon);
-    clipper.MiterLimit = miter_limit;
-    clipper.Execute(ret, static_cast<double>(distance));
+    Clipper2Lib::Paths64 ret;
+    Clipper2Lib::ClipperOffset clipper(miter_limit, 10.0);
+    Shape(getLines()).unionPolygons().addPaths(clipper, join_type, Clipper2Lib::EndType::Polygon);
+    clipper.MiterLimit(miter_limit);
+    clipper.Execute(static_cast<double>(distance), ret);
     return Shape{ std::move(ret) };
 }
 
 template<>
-Shape LinesSet<OpenPolyline>::offset(coord_t distance, ClipperLib::JoinType join_type, double miter_limit) const
+Shape LinesSet<OpenPolyline>::offset(coord_t distance, Clipper2Lib::JoinType join_type, double miter_limit) const
 {
     if (empty() || distance == 0)
     {
         return {};
     }
 
-    ClipperLib::ClipperOffset clipper(miter_limit, 10.0);
-    const ClipperLib::EndType end_type{ join_type == ClipperLib::jtMiter ? ClipperLib::etOpenSquare : ClipperLib::etOpenRound };
+    Clipper2Lib::ClipperOffset clipper(miter_limit, 10.0);
+    const Clipper2Lib::EndType end_type{ join_type == Clipper2Lib::JoinType::Miter ? Clipper2Lib::EndType::Square : Clipper2Lib::EndType::Round };
     addPaths(clipper, join_type, end_type);
-    clipper.MiterLimit = miter_limit;
-    ClipperLib::Paths result_paths;
-    clipper.Execute(result_paths, static_cast<double>(distance));
+    clipper.MiterLimit(miter_limit);
+    Clipper2Lib::Paths64 result_paths;
+    clipper.Execute(static_cast<double>(distance), result_paths);
 
     return Shape{ std::move(result_paths) };
 }
@@ -220,7 +220,7 @@ void LinesSet<LineType>::removeDegenerateVerts()
     {
         LineType& poly = lines_[poly_idx];
         const bool for_polyline = (dynamic_cast<OpenPolyline*>(&poly) != nullptr);
-        ClipperLib::Path result;
+        Clipper2Lib::Path64 result;
 
         auto is_degenerate = [](const Point2LL& last, const Point2LL& now, const Point2LL& next)
         {
@@ -282,7 +282,7 @@ void LinesSet<LineType>::removeDegenerateVerts()
 }
 
 template<class LineType>
-void LinesSet<LineType>::addPaths(ClipperLib::Clipper& clipper, ClipperLib::PolyType poly_typ) const
+void LinesSet<LineType>::addPaths(Clipper& clipper, Clipper2Lib::PathType poly_typ) const
 {
     for (const LineType& line : getLines())
     {
@@ -291,7 +291,7 @@ void LinesSet<LineType>::addPaths(ClipperLib::Clipper& clipper, ClipperLib::Poly
 }
 
 template<class LineType>
-void LinesSet<LineType>::addPaths(ClipperLib::ClipperOffset& clipper, ClipperLib::JoinType joint_type, ClipperLib::EndType endType) const
+void LinesSet<LineType>::addPaths(Clipper2Lib::ClipperOffset& clipper, Clipper2Lib::JoinType joint_type, Clipper2Lib::EndType endType) const
 {
     for (const LineType& line : getLines())
     {
@@ -308,8 +308,8 @@ template void LinesSet<OpenPolyline>::translate(const Point2LL& delta);
 template void LinesSet<OpenPolyline>::applyMatrix(const PointMatrix& matrix);
 template void LinesSet<OpenPolyline>::applyMatrix(const Point3Matrix& matrix);
 template void LinesSet<OpenPolyline>::removeDegenerateVerts();
-template void LinesSet<OpenPolyline>::addPaths(ClipperLib::Clipper& clipper, ClipperLib::PolyType PolyTyp) const;
-template void LinesSet<OpenPolyline>::addPaths(ClipperLib::ClipperOffset& clipper, ClipperLib::JoinType jointType, ClipperLib::EndType endType) const;
+template void LinesSet<OpenPolyline>::addPaths(Clipper& clipper, Clipper2Lib::PathType PolyTyp) const;
+template void LinesSet<OpenPolyline>::addPaths(Clipper2Lib::ClipperOffset& clipper, Clipper2Lib::JoinType jointType, Clipper2Lib::EndType endType) const;
 template void LinesSet<OpenPolyline>::push_back(const OpenPolyline& line, LinesSet<OpenPolyline>::CheckNonEmptyParam checkNonEmpty);
 template void LinesSet<OpenPolyline>::push_back(OpenPolyline&& line, LinesSet<OpenPolyline>::CheckNonEmptyParam checkNonEmpty);
 template void LinesSet<OpenPolyline>::push_back(LinesSet<OpenPolyline>&& lines_set);
@@ -323,8 +323,8 @@ template void LinesSet<ClosedPolyline>::translate(const Point2LL& delta);
 template void LinesSet<ClosedPolyline>::applyMatrix(const PointMatrix& matrix);
 template void LinesSet<ClosedPolyline>::applyMatrix(const Point3Matrix& matrix);
 template void LinesSet<ClosedPolyline>::removeDegenerateVerts();
-template void LinesSet<ClosedPolyline>::addPaths(ClipperLib::Clipper& clipper, ClipperLib::PolyType PolyTyp) const;
-template void LinesSet<ClosedPolyline>::addPaths(ClipperLib::ClipperOffset& clipper, ClipperLib::JoinType jointType, ClipperLib::EndType endType) const;
+template void LinesSet<ClosedPolyline>::addPaths(Clipper& clipper, Clipper2Lib::PathType PolyTyp) const;
+template void LinesSet<ClosedPolyline>::addPaths(Clipper2Lib::ClipperOffset& clipper, Clipper2Lib::JoinType jointType, Clipper2Lib::EndType endType) const;
 template void LinesSet<ClosedPolyline>::push_back(const ClosedPolyline& line, LinesSet<ClosedPolyline>::CheckNonEmptyParam checkNonEmpty);
 template void LinesSet<ClosedPolyline>::push_back(ClosedPolyline&& line, LinesSet<ClosedPolyline>::CheckNonEmptyParam checkNonEmpty);
 template void LinesSet<ClosedPolyline>::push_back(LinesSet<Polygon>&& lines_set);
@@ -338,8 +338,8 @@ template void LinesSet<Polygon>::translate(const Point2LL& delta);
 template void LinesSet<Polygon>::applyMatrix(const PointMatrix& matrix);
 template void LinesSet<Polygon>::applyMatrix(const Point3Matrix& matrix);
 template void LinesSet<Polygon>::removeDegenerateVerts();
-template void LinesSet<Polygon>::addPaths(ClipperLib::Clipper& clipper, ClipperLib::PolyType PolyTyp) const;
-template void LinesSet<Polygon>::addPaths(ClipperLib::ClipperOffset& clipper, ClipperLib::JoinType jointType, ClipperLib::EndType endType) const;
+template void LinesSet<Polygon>::addPaths(Clipper& clipper, Clipper2Lib::PathType PolyTyp) const;
+template void LinesSet<Polygon>::addPaths(Clipper2Lib::ClipperOffset& clipper, Clipper2Lib::JoinType jointType, Clipper2Lib::EndType endType) const;
 template void LinesSet<Polygon>::push_back(const Polygon& line, LinesSet<Polygon>::CheckNonEmptyParam checkNonEmpty);
 template void LinesSet<Polygon>::push_back(Polygon&& line, LinesSet<Polygon>::CheckNonEmptyParam checkNonEmpty);
 template void LinesSet<Polygon>::push_back(LinesSet<Polygon>&& lines_set);

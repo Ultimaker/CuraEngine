@@ -34,7 +34,7 @@ void Polyline::removeColinearEdges(const AngleRadians max_deviation_angle)
         {
             go = false;
 
-            const ClipperLib::Path& rpath = getPoints();
+            const Clipper2Lib::Path64& rpath = getPoints();
             const size_t pathlen = rpath.size();
             if (pathlen <= 3)
             {

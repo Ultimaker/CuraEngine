@@ -8,6 +8,7 @@
 #include <range/v3/view/drop.hpp>
 
 #include "types/geometry/Point2LL.h"
+#include "types/geometry/PointsSet.h"
 
 namespace curaengine::types::geometry
 {
@@ -248,7 +249,7 @@ public:
     /*! \brief Removes overlapping consecutive line segments which don't delimit a positive area */
     void removeDegenerateVerts();
 
-    [[nodiscard]] Shape offset(types::coord_t distance, ClipperLib::JoinType join_type = ClipperLib::jtMiter, double miter_limit = 1.2) const;
+    [[nodiscard]] Shape offset(types::coord_t distance, Clipper2Lib::JoinType join_type = Clipper2Lib::JoinType::Miter, double miter_limit = 1.2) const;
 
     void translate(const Point2LL& delta);
 
@@ -257,16 +258,16 @@ public:
     void applyMatrix(const Point3Matrix& matrix);
 
     /*!
-     * \brief Utility method to add all the lines to a ClipperLib::Clipper object
+     * \brief Utility method to add all the lines to a Clipper object
      * \note This method needs to be public but you shouldn't need to use it from outside
      */
-    void addPaths(ClipperLib::Clipper& clipper, ClipperLib::PolyType poly_typ) const;
+    void addPaths(Clipper& clipper, Clipper2Lib::PathType poly_typ) const;
 
     /*!
-     * \brief Utility method to add all the lines to a ClipperLib::ClipperOffset object
+     * \brief Utility method to add all the lines to a Clipper2Lib::ClipperOffset object
      * \note This method needs to be public but you shouldn't need to use it from outside
      */
-    void addPaths(ClipperLib::ClipperOffset& clipper, ClipperLib::JoinType joint_type, ClipperLib::EndType end_type) const;
+    void addPaths(Clipper2Lib::ClipperOffset& clipper, Clipper2Lib::JoinType joint_type, Clipper2Lib::EndType end_type) const;
 
     /*!
      * \brief Display operator, useful for debugging/testing

@@ -14,12 +14,12 @@ PointsSet::PointsSet(const std::initializer_list<Point2LL>& initializer)
 {
 }
 
-PointsSet::PointsSet(const ClipperLib::Path& points)
+PointsSet::PointsSet(const Clipper2Lib::Path64& points)
     : points_(points)
 {
 }
 
-PointsSet::PointsSet(ClipperLib::Path&& points)
+PointsSet::PointsSet(Clipper2Lib::Path64&& points)
     : points_(std::move(points))
 {
 }

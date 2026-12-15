@@ -25,7 +25,7 @@ TransformedSegment::TransformedSegment(const Point2LL& start, const Point2LL& en
 
 void TransformedSegment::updateMinMax()
 {
-    std::tie(min_y_, max_y_) = std::minmax(start_.Y, end_.Y);
+    std::tie(min_y_, max_y_) = std::minmax(start_.y, end_.y);
 }
 
 void TransformedSegment::cropTop(const coord_t new_max_y_)
@@ -70,12 +70,12 @@ std::optional<SegmentOverlapping> TransformedSegment::calculateOverlapping(const
         if (linear_alg_2d::segmentSegmentIntersection(start_, end_, other.start_, other.end_, intersection_segment, intersection_infill_line))
         {
             const Point2LL intersection = types::geometry::lerp(start_, end_, intersection_segment);
-            if (intersection.Y >= overlapping.y_max - epsilon)
+            if (intersection.y >= overlapping.y_max - epsilon)
             {
                 // Intersection is very close from top, consider as if not intersecting
                 sign_max = sign_min;
             }
-            else if (intersection.Y <= overlapping.y_min + epsilon)
+            else if (intersection.y <= overlapping.y_min + epsilon)
             {
                 // Intersection is very close from bottom, consider as if not intersecting
                 sign_min = sign_max;

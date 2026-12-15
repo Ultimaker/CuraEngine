@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "types/geometry/PointsSet.h"
 #include "types/geometry/SegmentIterator.h"
 
@@ -58,13 +60,13 @@ public:
     }
 
     /*! \brief Constructor with an existing list of points */
-    explicit Polyline(const ClipperLib::Path& points)
+    explicit Polyline(const Clipper2Lib::Path64& points)
         : PointsSet(points)
     {
     }
 
     /*! \brief Constructor that takes ownership of the given list of points */
-    explicit Polyline(ClipperLib::Path&& points)
+    explicit Polyline(Clipper2Lib::Path64&& points)
         : PointsSet{ std::move(points) }
     {
     }
@@ -91,7 +93,7 @@ public:
      */
     [[nodiscard]] virtual bool isValid() const = 0;
 
-    virtual void addPath(ClipperLib::Clipper& clipper, ClipperLib::PolyType poly_typ) const = 0;
+    virtual void addPath(Clipper& clipper, Clipper2Lib::PathType poly_typ) const = 0;
 
     Polyline& operator=(const Polyline& other) = default;
 
@@ -129,7 +131,7 @@ public:
      */
     [[nodiscard]] bool orientation() const
     {
-        return ClipperLib::Orientation(getPoints());
+        return Clipper2Lib::IsPositive(getPoints());
     }
 
     [[nodiscard]] types::coord_t length() const;
@@ -155,7 +157,7 @@ public:
 
     void reverse()
     {
-        ClipperLib::ReversePath(getPoints());
+        std::reverse(getPoints().begin(), getPoints().end());
     }
 
     void removeColinearEdges(const types::AngleRadians max_deviation_angle);

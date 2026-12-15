@@ -133,7 +133,7 @@ void WallsComputation::generateSpiralInsets(SliceLayerPart* part, coord_t line_w
     part->spiral_wall.removeDegenerateVerts();
     if (recompute_outline_based_on_outer_wall)
     {
-        part->print_outline = part->spiral_wall.offset(line_width_0 / 2, ClipperLib::jtSquare);
+        part->print_outline = part->spiral_wall.offset(line_width_0 / 2, Clipper2Lib::JoinType::Square);
     }
     else
     {

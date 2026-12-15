@@ -34,7 +34,7 @@ public:
     }
 
     /*! \brief Constructor that takes ownership of the data from the given set of lines */
-    explicit OpenLinesSet(ClipperLib::Paths&& paths);
+    explicit OpenLinesSet(Clipper2Lib::Paths64&& paths);
 
     /*! \brief Add a simple line consisting of two points */
     void addSegment(const Point2LL& from, const Point2LL& to);

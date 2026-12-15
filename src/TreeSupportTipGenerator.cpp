@@ -437,7 +437,7 @@ void TreeSupportTipGenerator::dropOverhangAreas(const SliceMeshStorage& mesh, st
             // ^^^ Take the least restrictive avoidance possible
 
             // Technically this also makes support blocker smaller, which is wrong as they do not have a xy_distance, but it should be good enough.
-            Shape model_outline = volumes_.getCollision(0, layer_idx, ! xy_overrides_).offset(-config_.xy_min_distance, ClipperLib::jtRound);
+            Shape model_outline = volumes_.getCollision(0, layer_idx, ! xy_overrides_).offset(-config_.xy_min_distance, Clipper2Lib::JoinType::Round);
 
             Shape overhang_regular = tree_support_utils::safeOffsetInc(
                 mesh.overhang_areas[layer_idx + z_distance_delta_],
@@ -504,7 +504,7 @@ void TreeSupportTipGenerator::calculateRoofAreas(const SliceMeshStorage& mesh)
                                            (only_gracious_ || ! config_.support_rests_on_model) ? AvoidanceType::Fast : AvoidanceType::Collision,
                                            config_.support_rests_on_model,
                                            ! xy_overrides_)
-                                       .offset(-config_.getRadius(0), ClipperLib::jtRound);
+                                       .offset(-config_.getRadius(0), Clipper2Lib::JoinType::Round);
 
             // todo Since arachnea the assumption that an area smaller then line_width is not printed is no longer true all such safeOffset should have config.support_line_width
             // replaced with another setting. It should still work in most cases, but it should be possible to create a situation where a overhang outset lags though a wall. I will
@@ -528,7 +528,7 @@ void TreeSupportTipGenerator::calculateRoofAreas(const SliceMeshStorage& mesh)
                                                      (only_gracious_ || ! config_.support_rests_on_model) ? AvoidanceType::Fast : AvoidanceType::Collision,
                                                      config_.support_rests_on_model,
                                                      ! xy_overrides_)
-                                                 .offset(-config_.getRadius(0), ClipperLib::jtRound);
+                                                 .offset(-config_.getRadius(0), Clipper2Lib::JoinType::Round);
 
                 full_overhang_area = full_overhang_area.difference(forbidden_next);
 
@@ -588,7 +588,7 @@ void TreeSupportTipGenerator::calculateRoofAreas(const SliceMeshStorage& mesh)
                                                (only_gracious_ || ! config_.support_rests_on_model) ? AvoidanceType::Fast : AvoidanceType::Collision,
                                                config_.support_rests_on_model,
                                                ! xy_overrides_)
-                                           .offset(-(config_.getRadius(0)), ClipperLib::jtRound);
+                                           .offset(-(config_.getRadius(0)), Clipper2Lib::JoinType::Round);
 
                 if (! force_minimum_roof_area_)
                 {
@@ -1131,7 +1131,7 @@ void TreeSupportTipGenerator::generateTips(
 
                 if (overhang_lines.empty()) // some error handling and logging
                 {
-                    Shape enlarged_overhang_outset = overhang_outset.offset(config_.getRadius(0) + fudge_length / 2, ClipperLib::jtRound).difference(relevant_forbidden);
+                    Shape enlarged_overhang_outset = overhang_outset.offset(config_.getRadius(0) + fudge_length / 2, Clipper2Lib::JoinType::Round).difference(relevant_forbidden);
                     polylines = ensureMaximumDistancePolyline(tree_support_utils::toPolylines(enlarged_overhang_outset), connect_length_, min_support_points, true);
                     overhang_lines = convertLinesToInternal(polylines, layer_idx);
 

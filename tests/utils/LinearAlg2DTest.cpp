@@ -70,10 +70,10 @@ TEST_P(GetDist2FromLineSegmentTest, GetDist2FromLineSegment)
 
     // FIXME: Clean-up message with ftm when CURA-8258 is implemented or when we use C++20
     ASSERT_LE(std::fabs(sqrt(double(supposed_distance)) - sqrt(double(actual_distance2))), maximum_error)
-        << "Line [" << line_start.X << ", " << line_start.Y << "] -- [" << line_end.X << ", " << line_end.Y << "], point [" << point.X << ", " << point.Y
+        << "Line [" << line_start.x << ", " << line_start.y << "] -- [" << line_end.x << ", " << line_end.y << "], point [" << point.x << ", " << point.y
         << "], squared distance was " << supposed_distance << " rather than " << actual_distance2 << ".";
-    ASSERT_EQ(supposed_is_beyond, actual_is_beyond) << "Line [" << line_start.X << ", " << line_start.Y << "] -- [" << line_end.X << ", " << line_end.Y << "], point [" << point.X
-                                                    << ", " << point.Y << "], check whether it is beyond was " << static_cast<int>(supposed_is_beyond) << " rather than "
+    ASSERT_EQ(supposed_is_beyond, actual_is_beyond) << "Line [" << line_start.x << ", " << line_start.y << "] -- [" << line_end.x << ", " << line_end.y << "], point [" << point.x
+                                                    << ", " << point.y << "], check whether it is beyond was " << static_cast<int>(supposed_is_beyond) << " rather than "
                                                     << static_cast<int>(actual_is_beyond) << ".";
 }
 
@@ -346,13 +346,13 @@ TEST(Temp, LineDistTests)
 
         const coord_t d = (std::rand() % 2000) - 1000 / 2;
         const double rang = std::rand() / (static_cast<double>(RAND_MAX) / 6.29);
-        const Point2LL x{ p.X + static_cast<coord_t>(d * std::cos(rang)), p.Y - static_cast<coord_t>(d * std::sin(rang)) };
+        const Point2LL x{ p.x + static_cast<coord_t>(d * std::cos(rang)), p.y - static_cast<coord_t>(d * std::sin(rang)) };
 
         // Use positive lengths here, so line and line-segment should give the same answers.
         coord_t len = std::rand() % 1000;
-        const Point2LL a{ x.X + static_cast<coord_t>(len * std::sin(rang)), x.Y + static_cast<coord_t>(len * std::cos(rang)) };
+        const Point2LL a{ x.x + static_cast<coord_t>(len * std::sin(rang)), x.y + static_cast<coord_t>(len * std::cos(rang)) };
         len = std::rand() % 1000;
-        const Point2LL b{ x.X - static_cast<coord_t>(len * std::sin(rang)), x.Y - static_cast<coord_t>(len * std::cos(rang)) };
+        const Point2LL b{ x.x - static_cast<coord_t>(len * std::sin(rang)), x.y - static_cast<coord_t>(len * std::cos(rang)) };
 
         const coord_t abs_d = std::abs(d);
         ASSERT_NEAR(linear_alg_2d::getDistFromLine(p, a, b), abs_d, 5);

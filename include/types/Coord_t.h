@@ -4,9 +4,9 @@
 #pragma once
 
 
-// Include Clipper to get the ClipperLib::IntPoint definition, which we reuse as Point definition.
+// Include Clipper to get the Clipper2Lib::Point64 definition, which we reuse as Point definition.
 #include <cmath>
-#include <polyclipping/clipper.hpp>
+#include <clipper2/clipper.h>
 
 #include "types/generic.h"
 #include "utils/math.h"
@@ -14,7 +14,7 @@
 namespace curaengine::types
 {
 
-using coord_t = ClipperLib::cInt;
+using coord_t = int64_t;
 
 constexpr coord_t epsilon = 5;
 constexpr coord_t epsilon_squared = utils::square(epsilon);

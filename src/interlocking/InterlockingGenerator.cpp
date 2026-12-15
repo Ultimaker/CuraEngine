@@ -258,14 +258,14 @@ std::vector<std::vector<Shape>> InterlockingGenerator::generateMicrostructure() 
     const coord_t width[2] = { middle, cell_size_.x_ - middle };
     for (size_t mesh_idx : { 0ul, 1ul })
     {
-        Point2LL offset(mesh_idx ? middle : 0, 0);
+        Point2LL offset(mesh_idx ? middle : coord_t{ 0 }, coord_t{ 0 });
         Point2LL area_size(width[mesh_idx], cell_size_.y_);
 
         Polygon& poly = cell_area_per_mesh_per_layer[0][mesh_idx].newLine();
         poly.emplace_back(offset);
-        poly.emplace_back(offset + Point2LL(area_size.X, 0));
+        poly.emplace_back(offset + Point2LL(area_size.x, coord_t{ 0 }));
         poly.emplace_back(offset + area_size);
-        poly.emplace_back(offset + Point2LL(0, area_size.Y));
+        poly.emplace_back(offset + Point2LL(coord_t{ 0 }, area_size.y));
     }
     cell_area_per_mesh_per_layer[1] = cell_area_per_mesh_per_layer[0];
     for (Shape& polys : cell_area_per_mesh_per_layer[1])
@@ -274,7 +274,7 @@ std::vector<std::vector<Shape>> InterlockingGenerator::generateMicrostructure() 
         {
             for (Point2LL& p : poly)
             {
-                std::swap(p.X, p.Y);
+                std::swap(p.x, p.y);
             }
         }
     }

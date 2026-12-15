@@ -9,8 +9,8 @@ using namespace types;
 using namespace utils;
 
 Point3LL::Point3LL(const Point2LL& point, const coord_t z)
-    : x_(point.X)
-    , y_(point.Y)
+    : x_(point.x)
+    , y_(point.y)
     , z_(z)
 {
 }

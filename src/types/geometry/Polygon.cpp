@@ -17,18 +17,18 @@ namespace curaengine::types::geometry
 using namespace types;
 using namespace utils;
 
-void Polygon::addPath(ClipperLib::Clipper& clipper, ClipperLib::PolyType poly_typ) const
+void Polygon::addPath(Clipper& clipper, Clipper2Lib::PathType poly_typ) const
 {
-    clipper.AddPath(getPoints(), poly_typ, true);
+    clipper.AddPath(getPoints(), poly_typ, false);
 }
 
 Shape Polygon::intersection(const Polygon& other) const
 {
-    ClipperLib::Paths ret_paths;
-    ClipperLib::Clipper clipper(clipper_init);
-    clipper.AddPath(getPoints(), ClipperLib::ptSubject, true);
-    clipper.AddPath(other.getPoints(), ClipperLib::ptClip, true);
-    clipper.Execute(ClipperLib::ctIntersection, ret_paths);
+    Clipper2Lib::Paths64 ret_paths;
+    Clipper clipper;
+    clipper.AddPath(getPoints(), Clipper2Lib::PathType::Subject, false);
+    clipper.AddPath(other.getPoints(), Clipper2Lib::PathType::Clip, false);
+    clipper.Execute(Clipper2Lib::ClipType::Intersection, Clipper2Lib::FillRule::EvenOdd, ret_paths);
     return Shape{ std::move(ret_paths) };
 }
 
@@ -501,7 +501,7 @@ bool Polygon::smoothCornerComplex(const Point2LL& p1, ListPolyIt& p0_it, ListPol
         if (success)
         {
 #ifdef ASSERT_INSANE_OUTPUT
-            assert(new_p0.X < 400000 && new_p0.Y < 400000);
+            assert(new_p0.x < 400000 && new_p0.y < 400000);
 #endif // #ifdef ASSERT_INSANE_OUTPUT
             p0_it = ListPolyIt::insertPointNonDuplicate(p0_2_it, p0_it, new_p0);
         }
@@ -530,7 +530,7 @@ bool Polygon::smoothCornerComplex(const Point2LL& p1, ListPolyIt& p0_it, ListPol
         if (success)
         {
 #ifdef ASSERT_INSANE_OUTPUT
-            assert(new_p2.X < 400000 && new_p2.Y < 400000);
+            assert(new_p2.x < 400000 && new_p2.y < 400000);
 #endif // #ifdef ASSERT_INSANE_OUTPUT
             p2_it = ListPolyIt::insertPointNonDuplicate(p2_it, p2_2_it, new_p2);
         }
@@ -571,10 +571,10 @@ Point2LL Polygon::centerOfMass() const
             for (size_t n = 1; n <= size(); n++)
             {
                 Point2LL p1 = getPoints()[n % size()];
-                auto second_factor = static_cast<double>((p0.X * p1.Y) - (p1.X * p0.Y));
+                auto second_factor = static_cast<double>((p0.x * p1.y) - (p1.x * p0.y));
 
-                x += static_cast<double>(p0.X + p1.X) * second_factor;
-                y += static_cast<double>(p0.Y + p1.Y) * second_factor;
+                x += static_cast<double>(p0.x + p1.x) * second_factor;
+                y += static_cast<double>(p0.y + p1.y) * second_factor;
                 p0 = p1;
             }
 
@@ -587,20 +587,20 @@ Point2LL Polygon::centerOfMass() const
         }
         return p0;
     }
-    return {};
+    return Point2LL();
 }
 
-Shape Polygon::offset(int distance, ClipperLib::JoinType join_type, double miter_limit) const
+Shape Polygon::offset(int distance, Clipper2Lib::JoinType join_type, double miter_limit) const
 {
     if (distance == 0)
     {
         return Shape({ *this });
     }
-    ClipperLib::Paths ret;
-    ClipperLib::ClipperOffset clipper(miter_limit, 10.0);
-    clipper.AddPath(getPoints(), join_type, ClipperLib::etClosedPolygon);
-    clipper.MiterLimit = miter_limit;
-    clipper.Execute(ret, distance);
+    Clipper2Lib::Paths64 ret;
+    Clipper2Lib::ClipperOffset clipper(miter_limit, 10.0);
+    clipper.AddPath(getPoints(), join_type, Clipper2Lib::EndType::Polygon);
+    clipper.MiterLimit(miter_limit);
+    clipper.Execute(distance, ret);
     return Shape{ std::move(ret) };
 }
 

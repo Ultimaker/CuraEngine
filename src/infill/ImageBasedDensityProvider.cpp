@@ -41,19 +41,19 @@ ImageBasedDensityProvider::ImageBasedDensityProvider(const std::string filename,
         Point2LL middle = model_aabb.getMiddle();
         Point2LL model_aabb_size = model_aabb.max_ - model_aabb.min_;
         Point2LL image_size2 = Point2LL(image_size.x_, image_size.y_);
-        double aabb_aspect_ratio = double(model_aabb_size.X) / double(model_aabb_size.Y);
+        double aabb_aspect_ratio = double(model_aabb_size.x) / double(model_aabb_size.y);
         double image_aspect_ratio = double(image_size.x_) / double(image_size.y_);
         Point2LL aabb_size;
         if (image_aspect_ratio < aabb_aspect_ratio)
         {
-            aabb_size = image_size2 * model_aabb_size.X / image_size.x_;
+            aabb_size = image_size2 * model_aabb_size.x / image_size.x_;
         }
         else
         {
-            aabb_size = image_size2 * model_aabb_size.Y / image_size.y_;
+            aabb_size = image_size2 * model_aabb_size.y / image_size.y_;
         }
         print_aabb = AABB(middle - aabb_size / 2, middle + aabb_size / 2);
-        assert(aabb_size.X >= model_aabb_size.X && aabb_size.Y >= model_aabb_size.Y);
+        assert(aabb_size.x >= model_aabb_size.x && aabb_size.y >= model_aabb_size.y);
     }
 }
 
@@ -69,13 +69,13 @@ ImageBasedDensityProvider::~ImageBasedDensityProvider()
 double ImageBasedDensityProvider::operator()(const AABB3D& query_cube) const
 {
     AABB query_box(Point2LL(query_cube.min_.x_, query_cube.min_.y_), Point2LL(query_cube.max_.x_, query_cube.max_.y_));
-    Point2LL img_min = (query_box.min_ - print_aabb.min_ - Point2LL(1, 1)) * image_size.x_ / (print_aabb.max_.X - print_aabb.min_.X);
-    Point2LL img_max = (query_box.max_ - print_aabb.min_ + Point2LL(1, 1)) * image_size.y_ / (print_aabb.max_.Y - print_aabb.min_.Y);
+    Point2LL img_min = (query_box.min_ - print_aabb.min_ - Point2LL(1, 1)) * image_size.x_ / (print_aabb.max_.x - print_aabb.min_.x);
+    Point2LL img_max = (query_box.max_ - print_aabb.min_ + Point2LL(1, 1)) * image_size.y_ / (print_aabb.max_.y - print_aabb.min_.y);
     long total_lightness = 0;
     int value_count = 0;
-    for (int x = std::max((coord_t)0, img_min.X); x <= std::min((coord_t)image_size.x_ - 1, img_max.X); x++)
+    for (int x = std::max((coord_t)0, img_min.x); x <= std::min((coord_t)image_size.x_ - 1, img_max.x); x++)
     {
-        for (int y = std::max((coord_t)0, img_min.Y); y <= std::min((coord_t)image_size.y_ - 1, img_max.Y); y++)
+        for (int y = std::max((coord_t)0, img_min.y); y <= std::min((coord_t)image_size.y_ - 1, img_max.y); y++)
         {
             for (int z = 0; z < image_size.z_; z++)
             {
@@ -87,12 +87,12 @@ double ImageBasedDensityProvider::operator()(const AABB3D& query_cube) const
     if (value_count == 0)
     { // triangle falls outside of image or in between pixels, so we return the closest pixel
         Point2LL closest_pixel = (img_min + img_max) / 2;
-        closest_pixel.X = std::max((coord_t)0, std::min((coord_t)image_size.x_ - 1, (coord_t)closest_pixel.X));
-        closest_pixel.Y = std::max((coord_t)0, std::min((coord_t)image_size.y_ - 1, (coord_t)closest_pixel.Y));
+        closest_pixel.x = std::max((coord_t)0, std::min((coord_t)image_size.x_ - 1, (coord_t)closest_pixel.x));
+        closest_pixel.y = std::max((coord_t)0, std::min((coord_t)image_size.y_ - 1, (coord_t)closest_pixel.y));
         assert(total_lightness == 0);
         for (int z = 0; z < image_size.z_; z++)
         {
-            total_lightness += image[((image_size.y_ - 1 - closest_pixel.Y) * image_size.x_ + closest_pixel.X) * image_size.z_ + z];
+            total_lightness += image[((image_size.y_ - 1 - closest_pixel.y) * image_size.x_ + closest_pixel.x) * image_size.z_ + z];
             value_count++;
         }
     }

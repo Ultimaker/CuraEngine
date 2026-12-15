@@ -783,8 +783,8 @@ Shape join(const SliceDataStorage& storage, const Shape& supportLayer_up, Shape&
         auto half_min_feature_width = min_even_wall_line_width + 10;
 
         joined = joined.offset(-half_min_feature_width)
-                     .offset(join_distance + half_min_feature_width, ClipperLib::jtRound)
-                     .offset(-join_distance, ClipperLib::jtRound)
+                     .offset(join_distance + half_min_feature_width, Clipper2Lib::JoinType::Round)
+                     .offset(-join_distance, Clipper2Lib::JoinType::Round)
                      .unionPolygons(joined);
     }
 
@@ -1483,7 +1483,7 @@ void generateSupportAreasForMesh(
 
             if (conical_support)
             { // with conical support the next layer is allowed to be larger than the previous
-                touching_buildplate = touching_buildplate.offset(std::abs(conical_support_offset) + 10, ClipperLib::jtMiter, 10);
+                touching_buildplate = touching_buildplate.offset(std::abs(conical_support_offset) + 10, Clipper2Lib::JoinType::Miter, 10);
                 // + 10 and larger miter limit cause performing an outward offset after an inward offset can disregard sharp corners
                 //
                 // conical support can make
@@ -1831,9 +1831,9 @@ void handleTowers(
             const coord_t offset_per_step = std::max(support_line_width / 2, tower_roof_expansion_distance);
             for (coord_t offset_cumulative = 0; offset_cumulative <= tower_roof_expansion_distance; offset_cumulative += offset_per_step)
             {
-                tower_roof = tower_roof.offset(offset_per_step, ClipperLib::jtRound);
+                tower_roof = tower_roof.offset(offset_per_step, Clipper2Lib::JoinType::Round);
                 model_outline = model_outline.difference(tower_roof);
-                model_outline = model_outline.offset(offset_per_step, ClipperLib::jtRound);
+                model_outline = model_outline.offset(offset_per_step, Clipper2Lib::JoinType::Round);
                 tower_roof = tower_roof.difference(model_outline);
 
                 if (tower_roof.empty())

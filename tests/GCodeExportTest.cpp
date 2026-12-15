@@ -295,15 +295,15 @@ TEST_P(GriffinHeaderTest, HeaderGriffinFormat)
     std::getline(result, token, '\n');
     EXPECT_EQ(std::string(";PRINT.GROUPS:0"), token);
     std::getline(result, token, '\n');
-    EXPECT_EQ(std::string(";PRINT.SIZE.MIN.X:"), token.substr(0, 18)); // Actual bounds don't matter in this test.
+    EXPECT_EQ(std::string(";PRINT.SIZE.MIN.x:"), token.substr(0, 18)); // Actual bounds don't matter in this test.
     std::getline(result, token, '\n');
-    EXPECT_EQ(std::string(";PRINT.SIZE.MIN.Y:"), token.substr(0, 18));
+    EXPECT_EQ(std::string(";PRINT.SIZE.MIN.y:"), token.substr(0, 18));
     std::getline(result, token, '\n');
     EXPECT_EQ(std::string(";PRINT.SIZE.MIN.Z:"), token.substr(0, 18));
     std::getline(result, token, '\n');
-    EXPECT_EQ(std::string(";PRINT.SIZE.MAX.X:"), token.substr(0, 18));
+    EXPECT_EQ(std::string(";PRINT.SIZE.MAX.x:"), token.substr(0, 18));
     std::getline(result, token, '\n');
-    EXPECT_EQ(std::string(";PRINT.SIZE.MAX.Y:"), token.substr(0, 18));
+    EXPECT_EQ(std::string(";PRINT.SIZE.MAX.y:"), token.substr(0, 18));
     std::getline(result, token, '\n');
     EXPECT_EQ(std::string(";PRINT.SIZE.MAX.Z:"), token.substr(0, 18));
     std::getline(result, token, '\n');

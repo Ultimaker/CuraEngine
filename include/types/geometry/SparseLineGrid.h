@@ -88,26 +88,26 @@ void SparseLineGrid<ElemT, Locator>::debugHTML(std::string filename)
     for (std::pair<GridPoint, ElemT> cell : SparseGrid<ElemT>::grid_)
     {
         aabb.include(SparseGrid<ElemT>::toLowerCorner(cell.first));
-        aabb.include(SparseGrid<ElemT>::toLowerCorner(cell.first + GridPoint(SparseGrid<ElemT>::nonzero_sign(cell.first.X), SparseGrid<ElemT>::nonzero_sign(cell.first.Y))));
+        aabb.include(SparseGrid<ElemT>::toLowerCorner(cell.first + GridPoint(SparseGrid<ElemT>::nonzero_sign(cell.first.x), SparseGrid<ElemT>::nonzero_sign(cell.first.y))));
     }
     SVG svg(filename.c_str(), aabb);
     for (std::pair<GridPoint, ElemT> cell : SparseGrid<ElemT>::grid_)
     {
         // doesn't draw cells at x = 0 or y = 0 correctly (should be double size)
         types::geometry::Point2LL lb = SparseGrid<ElemT>::toLowerCorner(cell.first);
-        types::geometry::Point2LL lt = SparseGrid<ElemT>::toLowerCorner(cell.first + GridPoint(0, SparseGrid<ElemT>::nonzero_sign(cell.first.Y)));
+        types::geometry::Point2LL lt = SparseGrid<ElemT>::toLowerCorner(cell.first + GridPoint(0, SparseGrid<ElemT>::nonzero_sign(cell.first.y)));
         types::geometry::Point2LL rt
-            = SparseGrid<ElemT>::toLowerCorner(cell.first + GridPoint(SparseGrid<ElemT>::nonzero_sign(cell.first.X), SparseGrid<ElemT>::nonzero_sign(cell.first.Y)));
-        types::geometry::Point2LL rb = SparseGrid<ElemT>::toLowerCorner(cell.first + GridPoint(SparseGrid<ElemT>::nonzero_sign(cell.first.X), 0));
-        if (lb.X == 0)
+            = SparseGrid<ElemT>::toLowerCorner(cell.first + GridPoint(SparseGrid<ElemT>::nonzero_sign(cell.first.x), SparseGrid<ElemT>::nonzero_sign(cell.first.y)));
+        types::geometry::Point2LL rb = SparseGrid<ElemT>::toLowerCorner(cell.first + GridPoint(SparseGrid<ElemT>::nonzero_sign(cell.first.x), 0));
+        if (lb.x == 0)
         {
-            lb.X = -SparseGrid<ElemT>::cell_size_;
-            lt.X = -SparseGrid<ElemT>::cell_size_;
+            lb.x = -SparseGrid<ElemT>::cell_size_;
+            lt.x = -SparseGrid<ElemT>::cell_size_;
         }
-        if (lb.Y == 0)
+        if (lb.y == 0)
         {
-            lb.Y = -SparseGrid<ElemT>::cell_size_;
-            rb.Y = -SparseGrid<ElemT>::cell_size_;
+            lb.y = -SparseGrid<ElemT>::cell_size_;
+            rb.y = -SparseGrid<ElemT>::cell_size_;
         }
         //         svg.writePoint(lb, true, 1);
         svg.write(lb, lt, { .line = { SVG::Color::Gray } });

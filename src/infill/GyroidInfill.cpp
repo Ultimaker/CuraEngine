@@ -54,10 +54,10 @@ OpenLinesSet GyroidInfill::generateParallelLines(const coord_t line_distance, co
         }
         const unsigned num_coords = odd_line_coords.size();
         unsigned num_columns = 0;
-        for (coord_t x = (std::floor(bounding_box.min_.X / pitch) - 2.25) * pitch; x <= bounding_box.max_.X + pitch / 2; x += pitch / 2)
+        for (coord_t x = (std::floor(bounding_box.min_.x / pitch) - 2.25) * pitch; x <= bounding_box.max_.x + pitch / 2; x += pitch / 2)
         {
             OpenPolyline line;
-            for (coord_t y = (std::floor(bounding_box.min_.Y / pitch) - 1) * pitch; y <= bounding_box.max_.Y + pitch; y += pitch)
+            for (coord_t y = (std::floor(bounding_box.min_.y / pitch) - 1) * pitch; y <= bounding_box.max_.y + pitch; y += pitch)
             {
                 for (unsigned i = 0; i < num_coords; ++i)
                 {
@@ -87,10 +87,10 @@ OpenLinesSet GyroidInfill::generateParallelLines(const coord_t line_distance, co
         }
         const unsigned num_coords = odd_line_coords.size();
         unsigned num_rows = 0;
-        for (coord_t y = (std::floor(bounding_box.min_.Y / pitch) - 1) * pitch; y <= bounding_box.max_.Y + pitch / 2; y += pitch / 2)
+        for (coord_t y = (std::floor(bounding_box.min_.y / pitch) - 1) * pitch; y <= bounding_box.max_.y + pitch / 2; y += pitch / 2)
         {
             OpenPolyline line;
-            for (coord_t x = (std::floor(bounding_box.min_.X / pitch) - 1) * pitch; x <= bounding_box.max_.X + pitch; x += pitch)
+            for (coord_t x = (std::floor(bounding_box.min_.x / pitch) - 1) * pitch; x <= bounding_box.max_.x + pitch; x += pitch)
             {
                 for (unsigned i = 0; i < num_coords; ++i)
                 {

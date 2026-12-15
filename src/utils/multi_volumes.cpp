@@ -83,7 +83,7 @@ void generateMultipleVolumesOverlap(std::vector<Slicer*>& volumes)
     int offset_to_merge_other_merged_volumes = 20;
     for (Slicer* volume : volumes)
     {
-        ClipperLib::PolyFillType fill_type = volume->mesh->settings_.get<bool>("meshfix_union_all") ? ClipperLib::pftNonZero : ClipperLib::pftEvenOdd;
+        Clipper2Lib::FillRule fill_type = volume->mesh->settings_.get<bool>("meshfix_union_all") ? Clipper2Lib::FillRule::NonZero : Clipper2Lib::FillRule::EvenOdd;
 
         coord_t overlap = volume->mesh->settings_.get<coord_t>("multiple_mesh_overlap");
         if (! volume->mesh->isModelMesh() || volume->mesh->settings_.get<bool>("support_mesh") || overlap == 0)

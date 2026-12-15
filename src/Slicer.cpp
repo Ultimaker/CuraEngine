@@ -214,7 +214,7 @@ std::vector<SlicerLayer> Slicer::buildLayersWithHeight(
     layers_res.resize(slice_layer_count);
 
     // set (and initialize compensation for) initial layer, depending on slicing mode
-    layers_res[0].z_ = slicing_tolerance == SlicingTolerance::Inclusive ? 0 : std::max(0LL, initial_layer_thickness - thickness);
+    layers_res[0].z_ = slicing_tolerance == SlicingTolerance::Inclusive ? 0 : std::max<coord_t>(0, initial_layer_thickness - thickness);
     coord_t adjusted_layer_offset = initial_layer_thickness;
     if (use_variable_layer_heights)
     {
@@ -294,7 +294,7 @@ void Slicer::makePolygons(Mesh& mesh, SlicingTolerance slicing_tolerance, std::v
             const auto xy_offset_local = (layer_nr <= layer_apply_initial_xy_offset) ? xy_offset_0 : xy_offset;
             if (xy_offset_local != 0)
             {
-                layers[layer_nr].polygons_ = layers[layer_nr].polygons_.offset(xy_offset_local, ClipperLib::JoinType::jtRound);
+                layers[layer_nr].polygons_ = layers[layer_nr].polygons_.offset(xy_offset_local, Clipper2Lib::JoinType::Round);
             }
             if (xy_offset_hole != 0)
             {
@@ -395,10 +395,10 @@ SlicerSegment Slicer::project2D(
 {
     SlicerSegment seg;
 
-    seg.start.X = interpolate(z, p0.z_, p1.z_, p0.x_, p1.x_);
-    seg.start.Y = interpolate(z, p0.z_, p1.z_, p0.y_, p1.y_);
-    seg.end.X = interpolate(z, p0.z_, p2.z_, p0.x_, p2.x_);
-    seg.end.Y = interpolate(z, p0.z_, p2.z_, p0.y_, p2.y_);
+    seg.start.x = interpolate(z, p0.z_, p1.z_, p0.x_, p1.x_);
+    seg.start.y = interpolate(z, p0.z_, p1.z_, p0.y_, p1.y_);
+    seg.end.x = interpolate(z, p0.z_, p2.z_, p0.x_, p2.x_);
+    seg.end.y = interpolate(z, p0.z_, p2.z_, p0.y_, p2.y_);
 
     if (uv0.has_value() && uv1.has_value() && uv2.has_value())
     {

@@ -300,14 +300,14 @@ void SkinInfillAreaComputation::applySkinExpansion(const Shape& original_outline
     // Remove thin pieces of support for Skin Removal Width.
     if (bottom_skin_preshrink_ > 0 || (min_width == 0 && bottom_skin_expand_distance_ != 0))
     {
-        downskin = downskin.offset(-bottom_skin_preshrink_ / 2, ClipperLib::jtMiter, miter_limit)
-                       .offset(bottom_skin_preshrink_ / 2, ClipperLib::jtMiter, miter_limit)
+        downskin = downskin.offset(-bottom_skin_preshrink_ / 2, Clipper2Lib::JoinType::Miter, miter_limit)
+                       .offset(bottom_skin_preshrink_ / 2, Clipper2Lib::JoinType::Miter, miter_limit)
                        .intersection(downskin);
         should_bottom_be_clipped = true; // Rounding errors can lead to propagation of errors. This could mean that skin goes beyond the original outline
     }
     if (top_skin_preshrink_ > 0 || (min_width == 0 && top_skin_expand_distance_ != 0))
     {
-        upskin = upskin.offset(-top_skin_preshrink_ / 2, ClipperLib::jtMiter, miter_limit).offset(top_skin_preshrink_ / 2, ClipperLib::jtMiter, miter_limit);
+        upskin = upskin.offset(-top_skin_preshrink_ / 2, Clipper2Lib::JoinType::Miter, miter_limit).offset(top_skin_preshrink_ / 2, Clipper2Lib::JoinType::Miter, miter_limit);
         should_top_be_clipped = true; // Rounding errors can lead to propagation of errors. This could mean that skin goes beyond the original outline
     }
 

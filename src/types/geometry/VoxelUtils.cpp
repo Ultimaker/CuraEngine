@@ -69,7 +69,7 @@ bool VoxelUtils::walkPolygons(const Shape& polys, coord_t z, const std::function
         Point2LL last = poly.back();
         for (Point2LL p : poly)
         {
-            bool continue_ = walkLine(Point3LL(last.X, last.Y, z), Point3LL(p.X, p.Y, z), process_cell_func);
+            bool continue_ = walkLine(Point3LL(last.x, last.y, z), Point3LL(p.x, p.y, z), process_cell_func);
             if (! continue_)
             {
                 return false;
@@ -107,7 +107,7 @@ bool VoxelUtils::_walkAreas(const Shape& polys, coord_t z, const std::function<b
     std::vector<Point2LL> skin_points = polygon_utils::spreadDotsArea(polys, Point2LL(cell_size_.x_, cell_size_.y_));
     for (Point2LL p : skin_points)
     {
-        bool continue_ = process_cell_func(toGridPoint(Point3LL(p.X + cell_size_.x_ / 2, p.Y + cell_size_.y_ / 2, z)));
+        bool continue_ = process_cell_func(toGridPoint(Point3LL(p.x + cell_size_.x_ / 2, p.y + cell_size_.y_ / 2, z)));
         if (! continue_)
         {
             return false;

@@ -44,8 +44,18 @@ using namespace types;
 using namespace utils;
 using types::operator""_mu;
 
+namespace
+{
+// The polygon of a PolyTree node is only exposed as const, but the tree is a temporary that is discarded after use,
+// so we can safely steal the content instead of copying it
+Clipper2Lib::Path64&& takePolygon(Clipper2Lib::PolyPath64& node)
+{
+    return std::move(const_cast<Clipper2Lib::Path64&>(node.Polygon()));
+}
+} // namespace
 
-Shape::Shape(ClipperLib::Paths&& paths, bool explicitely_closed)
+
+Shape::Shape(Clipper2Lib::Paths64&& paths, bool explicitely_closed)
 {
     emplace_back(std::move(paths), explicitely_closed);
 }
@@ -60,16 +70,16 @@ Shape::Shape(const Polygon& polygon)
 {
 }
 
-void Shape::emplace_back(ClipperLib::Paths&& paths, bool explicitely_closed)
+void Shape::emplace_back(Clipper2Lib::Paths64&& paths, bool explicitely_closed)
 {
     reserve(size() + paths.size());
-    for (ClipperLib::Path& path : paths)
+    for (Clipper2Lib::Path64& path : paths)
     {
         emplace_back(std::move(path), explicitely_closed);
     }
 }
 
-void Shape::emplace_back(ClipperLib::Path&& path, bool explicitely_closed)
+void Shape::emplace_back(Clipper2Lib::Path64&& path, bool explicitely_closed)
 {
     static_cast<LinesSet<Polygon>*>(this)->emplace_back(std::move(path), explicitely_closed);
 }
@@ -123,7 +133,7 @@ void Shape::makeConvex()
         points.end(),
         [](const Point2LL& a, const Point2LL& b)
         {
-            return a.X == b.X ? a.Y < b.Y : a.X < b.X;
+            return a.x == b.x ? a.y < b.y : a.x < b.x;
         });
     make_sorted_poly_convex(points);
     std::reverse(points.begin(), points.end());
@@ -142,11 +152,11 @@ Shape Shape::difference(const Shape& other) const
     {
         return *this;
     }
-    ClipperLib::Paths ret;
-    ClipperLib::Clipper clipper(clipper_init);
-    addPaths(clipper, ClipperLib::ptSubject);
-    other.addPaths(clipper, ClipperLib::ptClip);
-    clipper.Execute(ClipperLib::ctDifference, ret);
+    Clipper2Lib::Paths64 ret;
+    Clipper clipper;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    other.addPaths(clipper, Clipper2Lib::PathType::Clip);
+    clipper.Execute(Clipper2Lib::ClipType::Difference, Clipper2Lib::FillRule::EvenOdd, ret);
     return Shape(std::move(ret));
 }
 
@@ -160,41 +170,41 @@ Shape Shape::difference(const Polygon& other) const
     {
         return *this;
     }
-    ClipperLib::Paths ret;
-    ClipperLib::Clipper clipper(clipper_init);
-    addPaths(clipper, ClipperLib::ptSubject);
-    other.addPath(clipper, ClipperLib::ptClip);
-    clipper.Execute(ClipperLib::ctDifference, ret);
+    Clipper2Lib::Paths64 ret;
+    Clipper clipper;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    other.addPath(clipper, Clipper2Lib::PathType::Clip);
+    clipper.Execute(Clipper2Lib::ClipType::Difference, Clipper2Lib::FillRule::EvenOdd, ret);
     return Shape(std::move(ret));
 }
 
-Shape Shape::unionPolygons(const Shape& other, ClipperLib::PolyFillType fill_type) const
+Shape Shape::unionPolygons(const Shape& other, Clipper2Lib::FillRule fill_type) const
 {
     if (empty() && other.empty())
     {
         return {};
     }
     // No further early outs, as shapes should be able to be 'unioned' with themselves, which will resolve certain issues like self-overlapping polygons.
-    ClipperLib::Paths ret;
-    ClipperLib::Clipper clipper(clipper_init);
-    addPaths(clipper, ClipperLib::ptSubject);
-    other.addPaths(clipper, ClipperLib::ptSubject);
-    clipper.Execute(ClipperLib::ctUnion, ret, fill_type, fill_type);
+    Clipper2Lib::Paths64 ret;
+    Clipper clipper;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    other.addPaths(clipper, Clipper2Lib::PathType::Subject);
+    clipper.Execute(Clipper2Lib::ClipType::Union, fill_type, ret);
     return Shape{ std::move(ret) };
 }
 
-Shape Shape::unionPolygons(const Polygon& polygon, ClipperLib::PolyFillType fill_type) const
+Shape Shape::unionPolygons(const Polygon& polygon, Clipper2Lib::FillRule fill_type) const
 {
     if (empty() && polygon.empty())
     {
         return {};
     }
     // No further early outs, as unioning even with another empty polygon has some beneficial side-effects, such as removing self-overlapping polygons.
-    ClipperLib::Paths ret;
-    ClipperLib::Clipper clipper(clipper_init);
-    addPaths(clipper, ClipperLib::ptSubject);
-    polygon.addPath(clipper, ClipperLib::ptSubject);
-    clipper.Execute(ClipperLib::ctUnion, ret, fill_type, fill_type);
+    Clipper2Lib::Paths64 ret;
+    Clipper clipper;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    polygon.addPath(clipper, Clipper2Lib::PathType::Subject);
+    clipper.Execute(Clipper2Lib::ClipType::Union, fill_type, ret);
     return Shape{ std::move(ret) };
 }
 
@@ -209,15 +219,15 @@ Shape Shape::intersection(const Shape& other) const
     {
         return {};
     }
-    ClipperLib::Paths ret;
-    ClipperLib::Clipper clipper(clipper_init);
-    addPaths(clipper, ClipperLib::ptSubject);
-    other.addPaths(clipper, ClipperLib::ptClip);
-    clipper.Execute(ClipperLib::ctIntersection, ret);
+    Clipper2Lib::Paths64 ret;
+    Clipper clipper;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    other.addPaths(clipper, Clipper2Lib::PathType::Clip);
+    clipper.Execute(Clipper2Lib::ClipType::Intersection, Clipper2Lib::FillRule::EvenOdd, ret);
     return Shape{ std::move(ret) };
 }
 
-Shape Shape::offset(coord_t distance, ClipperLib::JoinType join_type, double miter_limit) const
+Shape Shape::offset(coord_t distance, Clipper2Lib::JoinType join_type, double miter_limit) const
 {
     if (empty())
     {
@@ -228,11 +238,11 @@ Shape Shape::offset(coord_t distance, ClipperLib::JoinType join_type, double mit
         return *this;
     }
 
-    ClipperLib::Paths ret;
-    ClipperLib::ClipperOffset clipper(miter_limit, 10.0);
-    unionPolygons().addPaths(clipper, join_type, ClipperLib::etClosedPolygon);
-    clipper.MiterLimit = miter_limit;
-    clipper.Execute(ret, static_cast<double>(distance));
+    Clipper2Lib::Paths64 ret;
+    Clipper2Lib::ClipperOffset clipper(miter_limit, 10.0);
+    unionPolygons().addPaths(clipper, join_type, Clipper2Lib::EndType::Polygon);
+    clipper.MiterLimit(miter_limit);
+    clipper.Execute(static_cast<double>(distance), ret);
     return Shape{ std::move(ret) };
 }
 
@@ -246,13 +256,16 @@ bool Shape::inside(const Point2LL& p, bool border_result) const
     int poly_count_inside = 0;
     for (const Polygon& poly : *this)
     {
-        const int is_inside_this_poly = ClipperLib::PointInPolygon(p, poly.getPoints());
-        if (is_inside_this_poly == -1)
+        const Clipper2Lib::PointInPolygonResult is_inside_this_poly = Clipper2Lib::PointInPolygon(p, poly.getPoints());
+        if (is_inside_this_poly == Clipper2Lib::PointInPolygonResult::IsOn)
         {
             // Point is on the border of the polygon, so we cannot conclude if it is inside or outside.
             return std::nullopt;
         }
-        poly_count_inside += is_inside_this_poly;
+        if (is_inside_this_poly == Clipper2Lib::PointInPolygonResult::IsInside)
+        {
+            ++poly_count_inside;
+        }
     }
     return (poly_count_inside % 2) == 1;
 }
@@ -279,13 +292,13 @@ size_t Shape::findInside(const Point2LL& p, bool border_result) const
             {
                 crossings[poly_idx]++;
                 int64_t x;
-                if (p1.Y == p0.Y)
+                if (p1.y == p0.y)
                 {
-                    x = p0.X;
+                    x = p0.x;
                 }
                 else
                 {
-                    x = p0.X + (p1.X - p0.X) * (p.Y - p0.Y) / (p1.Y - p0.Y);
+                    x = p0.x + (p1.x - p0.x) * (p.y - p0.y) / (p1.y - p0.y);
                 }
                 min_x[poly_idx] = std::min(x, min_x[poly_idx]);
             }
@@ -328,20 +341,19 @@ OpenLinesSet Shape::intersection(const LinesSet<LineType>& polylines, bool resti
     }
 
 
-    ClipperLib::PolyTree result;
-    ClipperLib::Clipper clipper(clipper_init);
+    Clipper clipper;
     if (split_into_segments)
     {
-        polylines.splitIntoSegments().addPaths(clipper, ClipperLib::ptSubject);
+        polylines.splitIntoSegments().addPaths(clipper, Clipper2Lib::PathType::Subject);
     }
     else
     {
-        polylines.addPaths(clipper, ClipperLib::ptSubject);
+        polylines.addPaths(clipper, Clipper2Lib::PathType::Subject);
     }
-    addPaths(clipper, ClipperLib::ptClip);
-    clipper.Execute(ClipperLib::ctIntersection, result);
-    ClipperLib::Paths result_paths;
-    ClipperLib::OpenPathsFromPolyTree(result, result_paths);
+    addPaths(clipper, Clipper2Lib::PathType::Clip);
+    Clipper2Lib::Paths64 closed_paths;
+    Clipper2Lib::Paths64 result_paths;
+    clipper.Execute(Clipper2Lib::ClipType::Intersection, Clipper2Lib::FillRule::EvenOdd, closed_paths, result_paths);
 
     OpenLinesSet result_lines(std::move(result_paths));
 
@@ -371,7 +383,7 @@ OpenLinesSet Shape::intersection(const LinesSet<LineType>& polylines, bool resti
     return result_lines;
 }
 
-Shape Shape::xorPolygons(const Shape& other, ClipperLib::PolyFillType pft) const
+Shape Shape::xorPolygons(const Shape& other, Clipper2Lib::FillRule pft) const
 {
     if (empty())
     {
@@ -381,20 +393,20 @@ Shape Shape::xorPolygons(const Shape& other, ClipperLib::PolyFillType pft) const
     {
         return *this;
     }
-    ClipperLib::Paths ret;
-    ClipperLib::Clipper clipper(clipper_init);
-    addPaths(clipper, ClipperLib::ptSubject);
-    other.addPaths(clipper, ClipperLib::ptClip);
-    clipper.Execute(ClipperLib::ctXor, ret, pft);
+    Clipper2Lib::Paths64 ret;
+    Clipper clipper;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    other.addPaths(clipper, Clipper2Lib::PathType::Clip);
+    clipper.Execute(Clipper2Lib::ClipType::Xor, pft, ret);
     return Shape{ std::move(ret) };
 }
 
-Shape Shape::execute(ClipperLib::PolyFillType pft) const
+Shape Shape::execute(Clipper2Lib::FillRule pft) const
 {
-    ClipperLib::Paths ret;
-    ClipperLib::Clipper clipper(clipper_init);
-    addPaths(clipper, ClipperLib::ptSubject);
-    clipper.Execute(ClipperLib::ctXor, ret, pft);
+    Clipper2Lib::Paths64 ret;
+    Clipper clipper;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    clipper.Execute(Clipper2Lib::ClipType::Xor, pft, ret);
     return Shape{ std::move(ret) };
 }
 
@@ -403,7 +415,7 @@ Shape Shape::offsetMulti(const std::vector<coord_t>& offset_dists) const
     // we need as many offset-dists as points
     assert(pointCount() == offset_dists.size());
 
-    ClipperLib::Paths ret;
+    Clipper2Lib::Paths64 ret;
     size_t i = 0;
     for (const Polygon& poly_line : (*this)
                                         | ranges::views::filter(
@@ -441,9 +453,7 @@ Shape Shape::offsetMulti(const std::vector<coord_t>& offset_dists) const
         ret.push_back(std::move(ret_poly_line.getPoints()));
     }
 
-    ClipperLib::SimplifyPolygons(ret, ClipperLib::PolyFillType::pftPositive);
-
-    return Shape(std::move(ret));
+    return Shape(Clipper2Lib::Union(ret, Clipper2Lib::FillRule::Positive));
 }
 
 Shape Shape::getOutsidePolygons() const
@@ -458,34 +468,34 @@ Shape Shape::getOutsidePolygons() const
     }
 
     Shape ret;
-    ClipperLib::Clipper clipper(clipper_init);
-    ClipperLib::PolyTree poly_tree;
-    addPaths(clipper, ClipperLib::ptSubject);
-    clipper.Execute(ClipperLib::ctUnion, poly_tree);
+    Clipper clipper;
+    Clipper2Lib::PolyTree64 poly_tree;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    clipper.Execute(Clipper2Lib::ClipType::Union, Clipper2Lib::FillRule::EvenOdd, poly_tree);
 
-    for (size_t outer_poly_idx = 0; outer_poly_idx < static_cast<size_t>(poly_tree.ChildCount()); outer_poly_idx++)
+    for (size_t outer_poly_idx = 0; outer_poly_idx < static_cast<size_t>(poly_tree.Count()); outer_poly_idx++)
     {
-        ClipperLib::PolyNode* child = poly_tree.Childs[outer_poly_idx];
-        ret.emplace_back(std::move(child->Contour));
+        Clipper2Lib::PolyPath64* child = poly_tree.Child(outer_poly_idx);
+        ret.emplace_back(takePolygon(*child));
     }
     return ret;
 }
 
-void Shape::removeEmptyHolesProcessPolyTreeNode(const ClipperLib::PolyNode& node, const bool remove_holes, Shape& ret) const
+void Shape::removeEmptyHolesProcessPolyTreeNode(const Clipper2Lib::PolyPath64& node, const bool remove_holes, Shape& ret) const
 {
-    for (size_t outer_poly_idx = 0; outer_poly_idx < static_cast<size_t>(node.ChildCount()); outer_poly_idx++)
+    for (size_t outer_poly_idx = 0; outer_poly_idx < static_cast<size_t>(node.Count()); outer_poly_idx++)
     {
-        ClipperLib::PolyNode* child = node.Childs[outer_poly_idx];
+        Clipper2Lib::PolyPath64* child = node.Child(outer_poly_idx);
         if (remove_holes)
         {
-            ret.emplace_back(std::move(child->Contour));
+            ret.emplace_back(takePolygon(*child));
         }
-        for (size_t hole_node_idx = 0; hole_node_idx < static_cast<size_t>(child->ChildCount()); hole_node_idx++)
+        for (size_t hole_node_idx = 0; hole_node_idx < static_cast<size_t>(child->Count()); hole_node_idx++)
         {
-            ClipperLib::PolyNode& hole_node = *child->Childs[hole_node_idx];
-            if ((hole_node.ChildCount() > 0) == remove_holes)
+            Clipper2Lib::PolyPath64& hole_node = *child->Child(hole_node_idx);
+            if ((hole_node.Count() > 0) == remove_holes)
             {
-                ret.emplace_back(std::move(hole_node.Contour));
+                ret.emplace_back(takePolygon(hole_node));
                 removeEmptyHolesProcessPolyTreeNode(hole_node, remove_holes, ret);
             }
         }
@@ -608,12 +618,12 @@ Shape Shape::removePolygon(const Shape& to_be_removed, int same_distance) const
     return result;
 }
 
-Shape Shape::processEvenOdd(ClipperLib::PolyFillType poly_fill_type) const
+Shape Shape::processEvenOdd(Clipper2Lib::FillRule poly_fill_type) const
 {
-    ClipperLib::Paths ret;
-    ClipperLib::Clipper clipper(clipper_init);
-    addPaths(clipper, ClipperLib::ptSubject);
-    clipper.Execute(ClipperLib::ctUnion, ret, poly_fill_type);
+    Clipper2Lib::Paths64 ret;
+    Clipper clipper;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    clipper.Execute(Clipper2Lib::ClipType::Union, poly_fill_type, ret);
     return Shape{ std::move(ret) };
 }
 
@@ -720,33 +730,33 @@ double Shape::area() const
 std::vector<SingleShape> Shape::splitIntoParts(bool union_all) const
 {
     std::vector<SingleShape> ret;
-    ClipperLib::Clipper clipper(clipper_init);
-    ClipperLib::PolyTree result_poly_tree;
-    addPaths(clipper, ClipperLib::ptSubject);
+    Clipper clipper;
+    Clipper2Lib::PolyTree64 result_poly_tree;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
     if (union_all)
     {
-        clipper.Execute(ClipperLib::ctUnion, result_poly_tree, ClipperLib::pftNonZero, ClipperLib::pftNonZero);
+        clipper.Execute(Clipper2Lib::ClipType::Union, Clipper2Lib::FillRule::NonZero, result_poly_tree);
     }
     else
     {
-        clipper.Execute(ClipperLib::ctUnion, result_poly_tree);
+        clipper.Execute(Clipper2Lib::ClipType::Union, Clipper2Lib::FillRule::EvenOdd, result_poly_tree);
     }
 
     splitIntoPartsProcessPolyTreeNode(&result_poly_tree, ret);
     return ret;
 }
 
-void Shape::splitIntoPartsProcessPolyTreeNode(ClipperLib::PolyNode* node, std::vector<SingleShape>& ret) const
+void Shape::splitIntoPartsProcessPolyTreeNode(Clipper2Lib::PolyPath64* node, std::vector<SingleShape>& ret) const
 {
-    for (size_t n = 0; n < static_cast<size_t>(node->ChildCount()); n++)
+    for (size_t n = 0; n < static_cast<size_t>(node->Count()); n++)
     {
-        ClipperLib::PolyNode* child = node->Childs[n];
+        Clipper2Lib::PolyPath64* child = node->Child(n);
         SingleShape part;
-        part.emplace_back(std::move(child->Contour));
-        for (size_t i = 0; i < static_cast<size_t>(child->ChildCount()); i++)
+        part.emplace_back(takePolygon(*child));
+        for (size_t i = 0; i < static_cast<size_t>(child->Count()); i++)
         {
-            part.emplace_back(std::move(child->Childs[i]->Contour));
-            splitIntoPartsProcessPolyTreeNode(child->Childs[i], ret);
+            part.emplace_back(takePolygon(*child->Child(i)));
+            splitIntoPartsProcessPolyTreeNode(child->Child(i), ret);
         }
         ret.push_back(std::move(part));
     }
@@ -755,25 +765,25 @@ void Shape::splitIntoPartsProcessPolyTreeNode(ClipperLib::PolyNode* node, std::v
 std::vector<Shape> Shape::sortByNesting() const
 {
     std::vector<Shape> ret;
-    ClipperLib::Clipper clipper(clipper_init);
-    ClipperLib::PolyTree result_poly_tree;
-    addPaths(clipper, ClipperLib::ptSubject);
-    clipper.Execute(ClipperLib::ctUnion, result_poly_tree);
+    Clipper clipper;
+    Clipper2Lib::PolyTree64 result_poly_tree;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    clipper.Execute(Clipper2Lib::ClipType::Union, Clipper2Lib::FillRule::EvenOdd, result_poly_tree);
 
     sortByNestingProcessPolyTreeNode(&result_poly_tree, 0, ret);
     return ret;
 }
 
-void Shape::sortByNestingProcessPolyTreeNode(ClipperLib::PolyNode* node, const size_t nesting_idx, std::vector<Shape>& ret) const
+void Shape::sortByNestingProcessPolyTreeNode(Clipper2Lib::PolyPath64* node, const size_t nesting_idx, std::vector<Shape>& ret) const
 {
-    for (size_t n = 0; n < static_cast<size_t>(node->ChildCount()); n++)
+    for (size_t n = 0; n < static_cast<size_t>(node->Count()); n++)
     {
-        ClipperLib::PolyNode* child = node->Childs[n];
+        Clipper2Lib::PolyPath64* child = node->Child(n);
         if (nesting_idx >= ret.size())
         {
             ret.resize(nesting_idx + 1);
         }
-        ret[nesting_idx].emplace_back(std::move(child->Contour));
+        ret[nesting_idx].emplace_back(takePolygon(*child));
         sortByNestingProcessPolyTreeNode(child, nesting_idx + 1, ret);
     }
 }
@@ -782,16 +792,16 @@ PartsView Shape::splitIntoPartsView(bool union_all)
 {
     Shape reordered;
     PartsView parts_view(*this);
-    ClipperLib::Clipper clipper(clipper_init);
-    ClipperLib::PolyTree result_poly_tree;
-    addPaths(clipper, ClipperLib::ptSubject);
+    Clipper clipper;
+    Clipper2Lib::PolyTree64 result_poly_tree;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
     if (union_all)
     {
-        clipper.Execute(ClipperLib::ctUnion, result_poly_tree, ClipperLib::pftNonZero, ClipperLib::pftNonZero);
+        clipper.Execute(Clipper2Lib::ClipType::Union, Clipper2Lib::FillRule::NonZero, result_poly_tree);
     }
     else
     {
-        clipper.Execute(ClipperLib::ctUnion, result_poly_tree);
+        clipper.Execute(Clipper2Lib::ClipType::Union, Clipper2Lib::FillRule::EvenOdd, result_poly_tree);
     }
 
     splitIntoPartsViewProcessPolyTreeNode(parts_view, reordered, &result_poly_tree);
@@ -800,20 +810,20 @@ PartsView Shape::splitIntoPartsView(bool union_all)
     return parts_view;
 }
 
-void Shape::splitIntoPartsViewProcessPolyTreeNode(PartsView& partsView, Shape& reordered, ClipperLib::PolyNode* node) const
+void Shape::splitIntoPartsViewProcessPolyTreeNode(PartsView& partsView, Shape& reordered, Clipper2Lib::PolyPath64* node) const
 {
-    for (size_t n = 0; n < static_cast<size_t>(node->ChildCount()); n++)
+    for (size_t n = 0; n < static_cast<size_t>(node->Count()); n++)
     {
-        ClipperLib::PolyNode* child = node->Childs[n];
+        Clipper2Lib::PolyPath64* child = node->Child(n);
         partsView.emplace_back();
         size_t pos = partsView.size() - 1;
         partsView[pos].push_back(reordered.size());
-        reordered.emplace_back(std::move(child->Contour));
-        for (size_t i = 0; i < static_cast<size_t>(child->ChildCount()); i++)
+        reordered.emplace_back(takePolygon(*child));
+        for (size_t i = 0; i < static_cast<size_t>(child->Count()); i++)
         {
             partsView[pos].push_back(reordered.size());
-            reordered.emplace_back(std::move(child->Childs[i]->Contour));
-            splitIntoPartsViewProcessPolyTreeNode(partsView, reordered, child->Childs[i]);
+            reordered.emplace_back(takePolygon(*child->Child(i)));
+            splitIntoPartsViewProcessPolyTreeNode(partsView, reordered, child->Child(i));
         }
     }
 }
@@ -861,7 +871,7 @@ Shape Shape::removeNearSelfIntersections() const
                 point.x *= 4;
                 point.y *= 4;
             }
-            polys.emplace_back(std::move(*reinterpret_cast<ClipperLib::Path*>(&ring)));
+            polys.emplace_back(std::move(*reinterpret_cast<Clipper2Lib::Path64*>(&ring)));
         }
     }
     polys = polys.unionPolygons();
@@ -870,20 +880,18 @@ Shape Shape::removeNearSelfIntersections() const
     return polys;
 }
 
-void Shape::simplify(ClipperLib::PolyFillType fill_type)
+void Shape::simplify(Clipper2Lib::FillRule fill_type)
 {
     if (empty())
     {
         return;
     }
 
-    // This is the actual content from clipper.cpp::SimplifyPolygons, but rewritten here in order
-    // to avoid having to put all the polygons in a transitory list
-    ClipperLib::Clipper clipper;
-    ClipperLib::Paths ret;
-    clipper.StrictlySimple(true);
-    addPaths(clipper, ClipperLib::ptSubject);
-    clipper.Execute(ClipperLib::ctUnion, ret, fill_type, fill_type);
+    // Union with the given fill rule, written here in order to avoid having to put all the polygons in a transitory list
+    Clipper clipper;
+    Clipper2Lib::Paths64 ret;
+    addPaths(clipper, Clipper2Lib::PathType::Subject);
+    clipper.Execute(Clipper2Lib::ClipType::Union, fill_type, ret);
 
     resize(ret.size());
 
@@ -998,7 +1006,7 @@ void Shape::ensureManifold()
                                                           | ranges::views::transform(
                                                                 [](const Point2LL& point)
                                                                 {
-                                                                    return fmt::format("{} {}", point.X, point.Y);
+                                                                    return fmt::format("{} {}", point.x, point.y);
                                                                 })
                                                           | ranges::views::join(ranges::views::c_str(", ")) | ranges::to<std::string>();
                                    return "(" + line_string + ")";

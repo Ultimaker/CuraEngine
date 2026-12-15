@@ -472,7 +472,7 @@ void TreeSupport::mergeHelper(
                     erase.emplace_back(reduced_check.first);
                     erase.emplace_back(influence.first);
                     const Shape merge
-                        = intersect.unionPolygons(intersect_to_model).offset(config.getRadius(key), ClipperLib::jtRound).difference(volumes_.getCollision(0, layer_idx - 1));
+                        = intersect.unionPolygons(intersect_to_model).offset(config.getRadius(key), Clipper2Lib::JoinType::Round).difference(volumes_.getCollision(0, layer_idx - 1));
                     // ^^^ Regular union should be preferable here as Polygons tend to only become smaller through rounding errors (smaller!=has smaller area as holes have a
                     // negative area.).
                     //     And if this area disappears because of rounding errors, the only downside is that it can not merge again on this layer.
@@ -674,7 +674,7 @@ TreeSupportElement::Ptr TreeSupport::increaseSingleArea(
         }
         if (settings.no_error_ && settings.move_)
         {
-            increased = config.simplifier.polygon(increased); // as ClipperLib::jtRound has to be used for offsets this simplify is VERY important for performance.
+            increased = config.simplifier.polygon(increased); // as Clipper2Lib::JoinType::Round has to be used for offsets this simplify is VERY important for performance.
         }
     }
     else // if no movement is done the areas keep parent area as no move == offset(0)
@@ -1490,7 +1490,7 @@ bool TreeSupport::setToModelContact(std::vector<std::set<TreeSupportElement::Ptr
         }
 
         checked[last_successfull_layer - layer_idx]->result_on_layer_ = best;
-        spdlog::debug("Added gracious Support On Model Point ({},{}). The current layer is {}", best.X, best.Y, last_successfull_layer);
+        spdlog::debug("Added gracious Support On Model Point ({},{}). The current layer is {}", best.x, best.y, last_successfull_layer);
 
         return last_successfull_layer != layer_idx;
     }
@@ -1535,7 +1535,7 @@ bool TreeSupport::setToModelContact(std::vector<std::set<TreeSupportElement::Ptr
         }
         first_elem->result_on_layer_ = best;
         first_elem->to_model_gracious_ = false;
-        spdlog::debug("Added NON gracious Support On Model Point ({},{}). The current layer is {}", best.X, best.Y, layer_idx);
+        spdlog::debug("Added NON gracious Support On Model Point ({},{}). The current layer is {}", best.x, best.y, layer_idx);
         return false;
     }
 }
@@ -1591,8 +1591,8 @@ void TreeSupport::createNodesFromArea(std::vector<std::set<TreeSupportElement::P
                     {
                         spdlog::error(
                             "Uninitialized Influence area targeting ({},{}) at target_height: {} layer: {}",
-                            elem->target_position_.X,
-                            elem->target_position_.Y,
+                            elem->target_position_.x,
+                            elem->target_position_.y,
                             elem->target_height_,
                             layer_idx);
                     }
@@ -1646,7 +1646,7 @@ void TreeSupport::generateBranchAreas(
         Polygon base_circle = TreeSupportBaseCircle::getBaseCircle();
         for (Point2LL vertex : base_circle)
         {
-            vertex = Point2LL(vertex.X * config.branch_radius / TreeSupportBaseCircle::base_radius, vertex.Y * config.branch_radius / TreeSupportBaseCircle::base_radius);
+            vertex = Point2LL(vertex.x * config.branch_radius / TreeSupportBaseCircle::base_radius, vertex.y * config.branch_radius / TreeSupportBaseCircle::base_radius);
             branch_circle.push_back(vertex);
         }
     }
@@ -1701,8 +1701,8 @@ void TreeSupport::generateBranchAreas(
                     // Ovalizes the circle to an ellipse, that contains both old center and new target position.
                     double used_scale = (movement.second + offset) / (1.0 * config.branch_radius);
                     Point2LL center_position = elem->result_on_layer_ + movement.first / coord_t{ 2 };
-                    const double moveX = movement.first.X / (used_scale * config.branch_radius);
-                    const double moveY = movement.first.Y / (used_scale * config.branch_radius);
+                    const double moveX = movement.first.x / (used_scale * config.branch_radius);
+                    const double moveY = movement.first.y / (used_scale * config.branch_radius);
                     const double vsize_inv = 0.5 / (0.01 + std::sqrt(moveX * moveX + moveY * moveY));
 
                     std::array<double, 4> matrix = {
@@ -1714,7 +1714,7 @@ void TreeSupport::generateBranchAreas(
                     Polygon circle;
                     for (Point2LL vertex : branch_circle)
                     {
-                        vertex = Point2LL(matrix[0] * vertex.X + matrix[1] * vertex.Y, matrix[2] * vertex.X + matrix[3] * vertex.Y);
+                        vertex = Point2LL(matrix[0] * vertex.x + matrix[1] * vertex.y, matrix[2] * vertex.x + matrix[3] * vertex.y);
                         circle.push_back(center_position + vertex);
                     }
                     poly.push_back(circle.offset(0));
@@ -2468,7 +2468,7 @@ void TreeSupport::drawAreas(std::vector<std::set<TreeSupportElement::Ptr>>& move
                     = std::lerp(config.support_enlarged_wall_thickness, std::max(coord_t{ epsilon }, config.support_wall_thickness), std::clamp(lerp_mul, 0.f, 1.f));
 
 
-                const auto center = (elem->result_on_layer_.X >= 0 && elem->result_on_layer_.Y >= 0) ? elem->result_on_layer_ : elem->target_position_;
+                const auto center = (elem->result_on_layer_.x >= 0 && elem->result_on_layer_.y >= 0) ? elem->result_on_layer_ : elem->target_position_;
                 center_locator->insert(center, { nominal_wall_width, elem->area_->area() });
             }
         });

@@ -48,7 +48,7 @@ public:
      * \brief Constructor with an existing list of points
      * \warning A copy of the points list is made, so this constructor is somehow "slow"
      */
-    explicit OpenPolyline(const ClipperLib::Path& points)
+    explicit OpenPolyline(const Clipper2Lib::Path64& points)
         : Polyline{ points }
     {
     }
@@ -58,7 +58,7 @@ public:
      * \warning This constructor is fast because it does not allocate data, but it will clear
      *          the source object
      */
-    explicit OpenPolyline(ClipperLib::Path&& points)
+    explicit OpenPolyline(Clipper2Lib::Path64&& points)
         : Polyline{ std::move(points) }
     {
     }
@@ -83,9 +83,9 @@ public:
         return size() >= 2;
     }
 
-    void addPath(ClipperLib::Clipper& clipper, ClipperLib::PolyType poly_typ) const final
+    void addPath(Clipper& clipper, Clipper2Lib::PathType poly_typ) const final
     {
-        clipper.AddPath(getPoints(), poly_typ, false);
+        clipper.AddPath(getPoints(), poly_typ, true);
     }
 
     OpenPolyline& operator=(OpenPolyline&& other) noexcept = default;

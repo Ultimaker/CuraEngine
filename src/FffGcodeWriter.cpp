@@ -3036,7 +3036,7 @@ std::optional<Point2LL> FffGcodeWriter::getSeamAvoidingLocation(const Shape& fil
     // create a vector from the middle of the BB whose length is such that it can be rotated
     // around the middle of the BB and the end will always be a long way outside of the part's outline
     // and rotate the vector so that it is normal to the skin angle
-    const Point2LL vec = rot.apply(Point2LL(0, types::geometry::vSize(skin_part_bb.max_ - bb_middle) * 100));
+    const Point2LL vec = rot.apply(Point2LL(coord_t{ 0 }, types::geometry::vSize(skin_part_bb.max_ - bb_middle) * 100));
     // find the vertex in the outline that is closest to the end of the rotated vector
     const PolygonsPointIndex pa = polygon_utils::findNearestVert(bb_middle + vec, filling_part);
     // and find another outline vertex, this time using the vector + 180 deg
@@ -3745,7 +3745,7 @@ bool FffGcodeWriter::processSupportInfill(const SliceDataStorage& storage, Layer
                 if (! disallowed_area_for_seams.empty())
                 {
                     coord_t min_distance = infill_extruder.settings_.get<coord_t>("support_z_seam_min_distance");
-                    disallowed_area_for_seams = disallowed_area_for_seams.offset(min_distance, ClipperLib::jtRound);
+                    disallowed_area_for_seams = disallowed_area_for_seams.offset(min_distance, Clipper2Lib::JoinType::Round);
                 }
             }
 

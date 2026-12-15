@@ -3,7 +3,7 @@
 
 #include "types/geometry/AABB.h"
 
-#include <polyclipping/clipper.hpp>
+#include <clipper2/clipper.h>
 
 #include <gtest/gtest.h>
 
@@ -48,11 +48,11 @@ TEST(AABBTest, TestConstructPolygons)
 
     Shape polygons;
     polygons.push_back(
-        Polygon(ClipperLib::Path({ ClipperLib::IntPoint{ -10, -10 }, ClipperLib::IntPoint{ 10, -10 }, ClipperLib::IntPoint{ -5, -5 }, ClipperLib::IntPoint{ -10, 10 } }), false));
+        Polygon(Clipper2Lib::Path64({ Clipper2Lib::Point64{ -10, -10 }, Clipper2Lib::Point64{ 10, -10 }, Clipper2Lib::Point64{ -5, -5 }, Clipper2Lib::Point64{ -10, 10 } }), false));
     polygons.push_back(
-        Polygon(ClipperLib::Path({ ClipperLib::IntPoint{ 11, 11 }, ClipperLib::IntPoint{ -11, 11 }, ClipperLib::IntPoint{ 4, 4 }, ClipperLib::IntPoint{ 11, -11 } }), false));
+        Polygon(Clipper2Lib::Path64({ Clipper2Lib::Point64{ 11, 11 }, Clipper2Lib::Point64{ -11, 11 }, Clipper2Lib::Point64{ 4, 4 }, Clipper2Lib::Point64{ 11, -11 } }), false));
     polygons.push_back(
-        Polygon(ClipperLib::Path({ ClipperLib::IntPoint{ 2, 2 }, ClipperLib::IntPoint{ 2, 3 }, ClipperLib::IntPoint{ 3, 3 }, ClipperLib::IntPoint{ 3, 2 } }), false));
+        Polygon(Clipper2Lib::Path64({ Clipper2Lib::Point64{ 2, 2 }, Clipper2Lib::Point64{ 2, 3 }, Clipper2Lib::Point64{ 3, 3 }, Clipper2Lib::Point64{ 3, 2 } }), false));
 
     AABB polygons_box_b(polygons);
 
@@ -166,7 +166,7 @@ TEST(AABBTest, TestToPolygon)
 
     Polygon polygon = box.toPolygon();
 
-    EXPECT_EQ(polygon.area(), (box.max_.X - box.min_.X) * (box.max_.Y - box.min_.Y)) << "The polygon from the bounding box should have the same area.";
+    EXPECT_EQ(polygon.area(), (box.max_.x - box.min_.x) * (box.max_.y - box.min_.y)) << "The polygon from the bounding box should have the same area.";
     EXPECT_EQ(polygon.centerOfMass(), box.getMiddle()) << "The center of mass of an (AA) rectangle is its middle.";
 }
 // NOLINTEND(*-magic-numbers)

@@ -5,7 +5,7 @@
 
 #include <filesystem>
 #include <numbers>
-#include <polyclipping/clipper.hpp>
+#include <clipper2/clipper.h>
 #include <string>
 
 #include <scripta/logger.h>
@@ -169,7 +169,7 @@ TEST_P(PathOrderMonotonicTest, SectionsTest)
 
     const Point2LL& pt_r = polylines.begin()->at(0);
     const Point2LL& pt_s = polylines.begin()->at(1);
-    const double angle_from_first_line = std::atan2(pt_s.Y - pt_r.Y, pt_s.X - pt_r.X) + 0.5 * std::numbers::pi;
+    const double angle_from_first_line = std::atan2(pt_s.y - pt_r.y, pt_s.x - pt_r.x) + 0.5 * std::numbers::pi;
     const Point2LL monotonic_axis(static_cast<coord_t>(std::cos(angle_from_first_line)) * 1000, static_cast<coord_t>(std::sin(angle_from_first_line)) * 1000);
     const Point2LL perpendicular_axis{ turn90CCW(monotonic_axis) };
 

@@ -8,7 +8,7 @@
 #include "TreeSupport.h"
 #include "TreeSupportElement.h"
 #include "TreeSupportSettings.h"
-#include "polyclipping/clipper.hpp"
+#include <clipper2/clipper.h>
 #include "types/Coord_t.h"
 
 namespace curaengine

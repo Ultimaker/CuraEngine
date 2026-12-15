@@ -50,8 +50,8 @@ Shape ExtrusionSegment::toShape(bool reduced)
             });
     }
 
-    double dir = std::atan(vec.Y / static_cast<double>(vec.X));
-    if (vec.X < 0)
+    double dir = std::atan(vec.y / static_cast<double>(vec.x));
+    if (vec.x < 0)
     {
         dir += std::numbers::pi;
     }
@@ -136,8 +136,8 @@ Shape ExtrusionSegment::toShape(bool reduced)
 #ifdef DEBUG
     for (const Point2LL& p : poly)
     {
-        assert(p.X < 0x3FFFFFFFFFFFFFFFLL);
-        assert(p.Y < 0x3FFFFFFFFFFFFFFFLL);
+        assert(p.x < 0x3FFFFFFFFFFFFFFFLL);
+        assert(p.y < 0x3FFFFFFFFFFFFFFFLL);
     }
 #endif // DEBUG
 

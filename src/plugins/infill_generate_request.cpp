@@ -41,8 +41,8 @@ infill_generate_request::value_type
     for (const auto& point : ranges::front(inner_contour))
     {
         auto* msg_outline_path = msg_outline->add_path();
-        msg_outline_path->set_x(point.X);
-        msg_outline_path->set_y(point.Y);
+        msg_outline_path->set_x(point.x);
+        msg_outline_path->set_y(point.y);
     }
 
     auto* msg_holes = msg_polygon->mutable_holes();
@@ -52,8 +52,8 @@ infill_generate_request::value_type
         for (const auto& point : polygon)
         {
             auto* msg_path = msg_hole->add_path();
-            msg_path->set_x(point.X);
-            msg_path->set_y(point.Y);
+            msg_path->set_x(point.x);
+            msg_path->set_y(point.y);
         }
     }
 

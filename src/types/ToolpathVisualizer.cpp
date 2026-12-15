@@ -34,7 +34,7 @@ void ToolpathVisualizer::toolpaths(const std::vector<ExtrusionSegment>& all_segm
         }
         int c = 255 - 200 * (w - .25);
         SVG::RgbColor clr(c, c, c);
-        polys = polys.execute(ClipperLib::pftNonZero);
+        polys = polys.execute(Clipper2Lib::FillRule::NonZero);
         polys = polygon_utils::connect(polys);
         svg_.write(polys, { .surface = { clr } });
         if (! rounded_visualization)
@@ -69,8 +69,8 @@ void ToolpathVisualizer::width_legend(const Shape& input, coord_t nozzle_size, c
         return ss.str();
     };
     AABB aabb(input);
-    ExtrusionJunction legend_btm(Point2LL(aabb.max_.X + nozzle_size + max_dev, aabb.max_.Y), nozzle_size - max_dev, 0);
-    ExtrusionJunction legend_top(Point2LL(aabb.max_.X + nozzle_size + max_dev, aabb.min_.Y), nozzle_size + max_dev, 0);
+    ExtrusionJunction legend_btm(Point2LL(aabb.max_.x + nozzle_size + max_dev, aabb.max_.y), nozzle_size - max_dev, 0);
+    ExtrusionJunction legend_top(Point2LL(aabb.max_.x + nozzle_size + max_dev, aabb.min_.y), nozzle_size + max_dev, 0);
     ExtrusionJunction legend_mid((legend_top.p_ + legend_btm.p_) / 2, (legend_top.w_ + legend_btm.w_) / 2, 0);
     legend_btm.p_ += (legend_mid.p_ - legend_btm.p_) / 4;
     legend_top.p_ += (legend_mid.p_ - legend_top.p_) / 4;
@@ -79,7 +79,7 @@ void ToolpathVisualizer::width_legend(const Shape& input, coord_t nozzle_size, c
     std::vector<ExtrusionSegment> all_segments_plus;
     all_segments_plus.emplace_back(legend_segment); // colored
 
-    Point2LL legend_text_offset(nozzle_size, 0);
+    Point2LL legend_text_offset(nozzle_size, coord_t{ 0 });
     svg_.write(to_string(intToMm(legend_top.w_)), legend_top.p_ + legend_text_offset, { true });
     svg_.write(to_string(intToMm(legend_btm.w_)), legend_btm.p_ + legend_text_offset, { true });
     svg_.write(to_string(intToMm(legend_mid.w_)), legend_mid.p_ + legend_text_offset, { true });

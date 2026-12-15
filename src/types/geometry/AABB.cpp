@@ -68,8 +68,8 @@ Point2LL AABB::getMiddle() const
 
 coord_t AABB::distanceSquared(const Point2LL& p) const
 {
-    const Point2LL a = Point2LL(max_.X, min_.Y);
-    const Point2LL b = Point2LL(min_.X, max_.Y);
+    const Point2LL a = Point2LL(max_.x, min_.y);
+    const Point2LL b = Point2LL(min_.x, max_.y);
     return (contains(p) ? -1 : 1)
          * std::min(
                { linear_alg_2d::getDist2FromLineSegment(min_, a, p),
@@ -86,10 +86,10 @@ coord_t AABB::distanceSquared(const AABB& other) const
             other.distanceSquared(min_),
             distanceSquared(other.max_),
             other.distanceSquared(max_),
-            distanceSquared(Point2LL(other.max_.X, other.min_.Y)),
-            other.distanceSquared(Point2LL(max_.X, min_.Y)),
-            distanceSquared(Point2LL(other.min_.X, other.max_.Y)),
-            other.distanceSquared(Point2LL(min_.X, max_.Y)),
+            distanceSquared(Point2LL(other.max_.x, other.min_.y)),
+            other.distanceSquared(Point2LL(max_.x, min_.y)),
+            distanceSquared(Point2LL(other.min_.x, other.max_.y)),
+            other.distanceSquared(Point2LL(min_.x, max_.y)),
         });
 }
 
@@ -131,7 +131,7 @@ void AABB::calculate(const PointsSet& poly)
 
 bool AABB::contains(const Point2LL& point) const
 {
-    return point.X >= min_.X && point.X <= max_.X && point.Y >= min_.Y && point.Y <= max_.Y;
+    return point.x >= min_.x && point.x <= max_.x && point.y >= min_.y && point.y <= max_.y;
 }
 
 bool AABB::contains(const AABB& other) const
@@ -144,37 +144,37 @@ bool AABB::contains(const AABB& other) const
     {
         return true;
     }
-    return other.min_.X >= min_.X && other.max_.X <= max_.X && other.min_.Y >= min_.Y && other.max_.Y <= max_.Y;
+    return other.min_.x >= min_.x && other.max_.x <= max_.x && other.min_.y >= min_.y && other.max_.y <= max_.y;
 }
 
 coord_t AABB::area() const
 {
-    if (max_.X < min_.X || max_.Y < min_.Y)
+    if (max_.x < min_.x || max_.y < min_.y)
     {
         return -1;
     } // Do the unititialized check explicitly, so there aren't any problems with over/underflow and point_max/point_min.
-    return (max_.X - min_.X) * (max_.Y - min_.Y);
+    return (max_.x - min_.x) * (max_.y - min_.y);
 }
 
 bool AABB::hit(const AABB& other) const
 {
-    if (max_.X < other.min_.X)
+    if (max_.x < other.min_.x)
         return false;
-    if (min_.X > other.max_.X)
+    if (min_.x > other.max_.x)
         return false;
-    if (max_.Y < other.min_.Y)
+    if (max_.y < other.min_.y)
         return false;
-    if (min_.Y > other.max_.Y)
+    if (min_.y > other.max_.y)
         return false;
     return true;
 }
 
 void AABB::include(const Point2LL& point)
 {
-    min_.X = std::min(min_.X, point.X);
-    min_.Y = std::min(min_.Y, point.Y);
-    max_.X = std::max(max_.X, point.X);
-    max_.Y = std::max(max_.Y, point.Y);
+    min_.x = std::min(min_.x, point.x);
+    min_.y = std::min(min_.y, point.y);
+    max_.x = std::max(max_.x, point.x);
+    max_.y = std::max(max_.y, point.y);
 }
 
 void AABB::include(const PointsSet& polygon)
@@ -188,10 +188,10 @@ void AABB::include(const PointsSet& polygon)
 void AABB::include(const AABB& other)
 {
     // Note that this is different from including the min and max points, since when 'min > max' it's used to denote an negative/empty box.
-    min_.X = std::min(min_.X, other.min_.X);
-    min_.Y = std::min(min_.Y, other.min_.Y);
-    max_.X = std::max(max_.X, other.max_.X);
-    max_.Y = std::max(max_.Y, other.max_.Y);
+    min_.x = std::min(min_.x, other.min_.x);
+    min_.y = std::min(min_.y, other.min_.y);
+    max_.x = std::max(max_.x, other.max_.x);
+    max_.y = std::max(max_.y, other.max_.y);
 }
 
 void AABB::expand(int dist)
@@ -200,25 +200,25 @@ void AABB::expand(int dist)
     {
         return;
     }
-    min_.X -= dist;
-    min_.Y -= dist;
-    max_.X += dist;
-    max_.Y += dist;
+    min_.x -= dist;
+    min_.y -= dist;
+    max_.x += dist;
+    max_.y += dist;
 }
 
 Polygon AABB::toPolygon() const
 {
-    return Polygon({ min_, Point2LL(max_.X, min_.Y), max_, Point2LL(min_.X, max_.Y) }, false);
+    return Polygon({ min_, Point2LL(max_.x, min_.y), max_, Point2LL(min_.x, max_.y) }, false);
 }
 
 coord_t AABB::width() const
 {
-    return max_.X - min_.X;
+    return max_.x - min_.x;
 }
 
 coord_t AABB::height() const
 {
-    return max_.Y - min_.Y;
+    return max_.y - min_.y;
 }
 
 std::tuple<AABB, AngleRadians> AABB::minimumAreaOrientedBoundingBox(const Shape& shape)

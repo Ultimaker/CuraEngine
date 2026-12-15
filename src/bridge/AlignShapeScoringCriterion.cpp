@@ -41,7 +41,7 @@ double AlignShapeScoringCriterion::computeScore(const TransformedShape& transfor
         const double segment_weight = static_cast<double>(segment.length()) / total_segments_length_.value();
 
         // Segment angle is made absolute so that it is contained in [0, π]
-        AngleRadians segment_angle{ std::abs(std::atan2(segment_vector.Y, segment_vector.X)) };
+        AngleRadians segment_angle{ std::abs(std::atan2(segment_vector.y, segment_vector.x)) };
 
         // We want segments that have an angle far from π/2 (close to horizontal) to have a high score
         const double angle_score = std::abs(std::numbers::pi / 2 - segment_angle) / (std::numbers::pi / 2);

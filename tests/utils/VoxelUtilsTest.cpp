@@ -133,7 +133,7 @@ TEST_F(VoxelUtilsTest, TestWalkBasic)
             svg.nextLayer();
             svg.writePolygons(voxel_area.offset(e), SVG::Color::Orange);
             svg.nextLayer();
-            svg.writePolygons(polylines.offsetPolyLine(e / 2, ClipperLib::jtRound), SVG::Color::Gray);
+            svg.writePolygons(polylines.offsetPolyLine(e / 2, Clipper2Lib::JoinType::Round), SVG::Color::Gray);
             svg.nextLayer();
             svg.writePolygons(polylines.offsetPolyLine(max_dist_from_poly), SVG::Color::Gray);
             svg.nextLayer();
@@ -142,7 +142,7 @@ TEST_F(VoxelUtilsTest, TestWalkBasic)
 #endif // TEST_SVG_OUTPUT
 
         // check completeness
-        ASSERT_GE(voxel_area.area() + allowed_area_error, voxel_area.offset(e).unionPolygons(polylines.offsetPolyLine(e / 2, ClipperLib::jtRound)).offset(-e).area())
+        ASSERT_GE(voxel_area.area() + allowed_area_error, voxel_area.offset(e).unionPolygons(polylines.offsetPolyLine(e / 2, Clipper2Lib::JoinType::Round)).offset(-e).area())
             << "walkPolygons should provide voxels covering all segments of the input polygons. Seed: " << poly_idx;
         // check accuracy
         ASSERT_LE(voxel_area.difference(polylines.offsetPolyLine(max_dist_from_poly)).area(), allowed_area_error)
@@ -251,17 +251,17 @@ TEST_F(VoxelUtilsTest, TestWalkDilated)
             svg.nextLayer();
             svg.writePolygons(voxel_area, SVG::Color::Magenta);
             svg.nextLayer();
-            svg.writePolygons(polylines.offsetPolyLine(min_dist_from_poly, ClipperLib::jtRound), SVG::Color::Gray);
+            svg.writePolygons(polylines.offsetPolyLine(min_dist_from_poly, Clipper2Lib::JoinType::Round), SVG::Color::Gray);
             svg.nextLayer();
-            svg.writePolygons(polylines.offsetPolyLine(max_dist_from_poly, ClipperLib::jtRound), SVG::Color::Gray);
+            svg.writePolygons(polylines.offsetPolyLine(max_dist_from_poly, Clipper2Lib::JoinType::Round), SVG::Color::Gray);
         }
 #endif // TEST_SVG_OUTPUT
 
         // check completeness
-        ASSERT_GE(voxel_area.area() + allowed_area_error, voxel_area.unionPolygons(polylines.offsetPolyLine(min_dist_from_poly, ClipperLib::jtRound)).area())
+        ASSERT_GE(voxel_area.area() + allowed_area_error, voxel_area.unionPolygons(polylines.offsetPolyLine(min_dist_from_poly, Clipper2Lib::JoinType::Round)).area())
             << "walkPolygons should provide voxels covering all segments of the input polygons. Seed: " << poly_idx;
         // check accuracy
-        ASSERT_LE(voxel_area.difference(polylines.offsetPolyLine(max_dist_from_poly, ClipperLib::jtRound)).area(), allowed_area_error)
+        ASSERT_LE(voxel_area.difference(polylines.offsetPolyLine(max_dist_from_poly, Clipper2Lib::JoinType::Round)).area(), allowed_area_error)
             << "walkPolygons should not include voxels which don't overlap with the polygon Seed: " << poly_idx;
 
 
@@ -288,18 +288,18 @@ TEST_F(VoxelUtilsTest, TestWalkDilated)
             svg.nextLayer();
             svg.writePolygons(voxel_area, SVG::Color::Magenta);
             svg.nextLayer();
-            svg.writePolygons(polys.offset(max_dist_from_poly, ClipperLib::jtRound), SVG::Color::Gray);
+            svg.writePolygons(polys.offset(max_dist_from_poly, Clipper2Lib::JoinType::Round), SVG::Color::Gray);
             svg.nextLayer();
-            svg.writePolygons(polys.offset(min_dist_from_poly, ClipperLib::jtRound), SVG::Color::Gray);
+            svg.writePolygons(polys.offset(min_dist_from_poly, Clipper2Lib::JoinType::Round), SVG::Color::Gray);
         }
 #endif // TEST_SVG_OUTPUT
 
         // check completeness
-        ASSERT_GE(voxel_area.area() + allowed_area_error, voxel_area.unionPolygons(polys.offset(min_dist_from_poly, ClipperLib::jtRound)).area())
+        ASSERT_GE(voxel_area.area() + allowed_area_error, voxel_area.unionPolygons(polys.offset(min_dist_from_poly, Clipper2Lib::JoinType::Round)).area())
             << "walkAreas should provide voxels covering all areas of the input polygons. Seed: " << poly_idx;
         // check accuracy
-        Polygons covered_area = polys.offset(max_dist_from_poly, ClipperLib::jtRound);
-        covered_area = covered_area.unionPolygons(polylines.offsetPolyLine(max_dist_from_poly, ClipperLib::jtRound)); // prevent clipper bug which sometimes discards outside colinear lines as if they are holes.
+        Polygons covered_area = polys.offset(max_dist_from_poly, Clipper2Lib::JoinType::Round);
+        covered_area = covered_area.unionPolygons(polylines.offsetPolyLine(max_dist_from_poly, Clipper2Lib::JoinType::Round)); // prevent clipper bug which sometimes discards outside colinear lines as if they are holes.
         ASSERT_LE(voxel_area.difference(covered_area).area(), allowed_area_error)
             << "walkAreas should not include voxels which don't overlap with the polygon area. Seed: " << poly_idx;
 

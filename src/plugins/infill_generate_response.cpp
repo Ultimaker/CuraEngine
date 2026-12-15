@@ -24,7 +24,7 @@ infill_generate_response::native_value_type infill_generate_response::operator()
         for (auto& msg_junction : tool_path.junctions())
         {
             auto& p = msg_junction.point();
-            auto junction = ExtrusionJunction{ p.x(), p.y(), msg_junction.width() };
+            auto junction = ExtrusionJunction{ Point2LL(p.x(), p.y()), msg_junction.width(), 0 };
             lines.emplace_back(junction);
         }
 

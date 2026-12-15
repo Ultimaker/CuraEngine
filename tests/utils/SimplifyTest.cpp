@@ -71,16 +71,16 @@ public:
                 switch (side)
                 {
                 case 0:
-                    square_collinear.push_back(Point2LL(longitude, latitude));
+                    square_collinear.push_back(Point2LL(static_cast<coord_t>(longitude), latitude));
                     break;
                 case 1:
-                    square_collinear.push_back(Point2LL(width + latitude, longitude));
+                    square_collinear.push_back(Point2LL(static_cast<coord_t>(width + latitude), static_cast<coord_t>(longitude)));
                     break;
                 case 2:
-                    square_collinear.push_back(Point2LL(width - longitude, width + latitude));
+                    square_collinear.push_back(Point2LL(static_cast<coord_t>(width - longitude), static_cast<coord_t>(width + latitude)));
                     break;
                 case 3:
-                    square_collinear.push_back(Point2LL(latitude, width - longitude));
+                    square_collinear.push_back(Point2LL(latitude, static_cast<coord_t>(width) - longitude));
                     break;
                 }
             }
@@ -93,7 +93,7 @@ public:
         constexpr size_t periods = 10; // How many waves of the sine to construct.
         for (double current_sine = 0; current_sine < std::numbers::pi * periods; current_sine += sine_step)
         {
-            sine.push_back(Point2LL(std::sin(current_sine) * amplitude, y_step * sine.size()));
+            sine.push_back(Point2LL(static_cast<coord_t>(std::sin(current_sine) * amplitude), static_cast<coord_t>(y_step * sine.size())));
         }
 
         spiral.clear();
@@ -235,8 +235,8 @@ TEST_F(SimplifyTest, LimitedError)
     const coord_t amplitude_limit = simplifier.max_deviation_ * 2; // Increase amplitude up to this point. About half of the vertices should get removed.
     for (coord_t amplitude = 0; amplitude < amplitude_limit; amplitude += amplitude_step)
     {
-        increasing_zigzag.push_back(Point2LL(amplitude, increasing_zigzag.size() * y_step));
-        increasing_zigzag.push_back(Point2LL(0, increasing_zigzag.size() * y_step));
+        increasing_zigzag.push_back(Point2LL(amplitude, static_cast<coord_t>(increasing_zigzag.size() * y_step)));
+        increasing_zigzag.push_back(Point2LL(coord_t{ 0 }, static_cast<coord_t>(increasing_zigzag.size() * y_step)));
     }
 
     size_t limit_vertex = 2 * simplifier.max_deviation_ / amplitude_step + 3; // 2 vertices per zag. Deviation/step zags. Add 3 since deviation equal to max +- epsilon is allowed.

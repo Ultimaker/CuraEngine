@@ -3,7 +3,7 @@
 
 #include "utils/raft.h"
 
-#include <polyclipping/clipper.hpp>
+#include <clipper2/clipper.h>
 
 #include <spdlog/spdlog.h>
 
@@ -33,9 +33,9 @@ void generate(SliceDataStorage& storage)
     const auto raft_surface_margin = settings.get<coord_t>("raft_surface_margin");
 
     storage.raft_base_outline = storage.raft_surface_outline = storage.raft_interface_outline = storage.getLayerOutlines(0, include_support, dont_include_prime_tower);
-    storage.raft_base_outline = storage.raft_base_outline.offset(raft_base_margin, ClipperLib::jtRound);
-    storage.raft_interface_outline = storage.raft_interface_outline.offset(raft_interface_margin, ClipperLib::jtRound);
-    storage.raft_surface_outline = storage.raft_surface_outline.offset(raft_surface_margin, ClipperLib::jtRound);
+    storage.raft_base_outline = storage.raft_base_outline.offset(raft_base_margin, Clipper2Lib::JoinType::Round);
+    storage.raft_interface_outline = storage.raft_interface_outline.offset(raft_interface_margin, Clipper2Lib::JoinType::Round);
+    storage.raft_surface_outline = storage.raft_surface_outline.offset(raft_surface_margin, Clipper2Lib::JoinType::Round);
 
     const coord_t shield_line_width_layer0 = settings.get<coord_t>("skirt_brim_line_width");
     const coord_t max_raft_distance = std::max(std::max(raft_base_margin, raft_interface_margin), raft_surface_margin);
@@ -44,7 +44,7 @@ void generate(SliceDataStorage& storage)
         Shape draft_shield_raft
             = storage.draft_protection_shield
                   .offset(shield_line_width_layer0) // start half a line width outside shield
-                  .difference(storage.draft_protection_shield.offset(-max_raft_distance - shield_line_width_layer0 / 2, ClipperLib::jtRound)); // end distance inside shield
+                  .difference(storage.draft_protection_shield.offset(-max_raft_distance - shield_line_width_layer0 / 2, Clipper2Lib::JoinType::Round)); // end distance inside shield
         storage.raft_base_outline = storage.raft_base_outline.unionPolygons(draft_shield_raft);
         storage.raft_surface_outline = storage.raft_surface_outline.unionPolygons(draft_shield_raft);
         storage.raft_interface_outline = storage.raft_interface_outline.unionPolygons(draft_shield_raft);
@@ -54,7 +54,7 @@ void generate(SliceDataStorage& storage)
         const Shape& ooze_shield = storage.ooze_shield[0];
         Shape ooze_shield_raft = ooze_shield
                                      .offset(shield_line_width_layer0) // start half a line width outside shield
-                                     .difference(ooze_shield.offset(-max_raft_distance - shield_line_width_layer0 / 2, ClipperLib::jtRound)); // end distance inside shield
+                                     .difference(ooze_shield.offset(-max_raft_distance - shield_line_width_layer0 / 2, Clipper2Lib::JoinType::Round)); // end distance inside shield
         storage.raft_base_outline = storage.raft_base_outline.unionPolygons(ooze_shield_raft);
         storage.raft_surface_outline = storage.raft_surface_outline.unionPolygons(ooze_shield_raft);
         storage.raft_interface_outline = storage.raft_interface_outline.unionPolygons(ooze_shield_raft);
@@ -110,10 +110,10 @@ void generate(SliceDataStorage& storage)
         else
         {
             // Closing operation for smoothing:
-            outline = outline.offset(smoothing, ClipperLib::jtRound).offset(-smoothing, ClipperLib::jtRound);
+            outline = outline.offset(smoothing, Clipper2Lib::JoinType::Round).offset(-smoothing, Clipper2Lib::JoinType::Round);
 
             // Opening operation to get rid of articfacts created by the closing operation:
-            outline = outline.offset(-line_width, ClipperLib::jtRound).offset(line_width, ClipperLib::jtRound);
+            outline = outline.offset(-line_width, Clipper2Lib::JoinType::Round).offset(line_width, Clipper2Lib::JoinType::Round);
         }
     };
     const auto nominal_raft_line_width = settings.get<coord_t>("skirt_brim_line_width");

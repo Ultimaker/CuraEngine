@@ -14,7 +14,7 @@ Point2LL toPoint2LL(const Point2D& point)
 
 Point2D toPoint2D(const Point2LL& point)
 {
-    return Point2D(point.X, point.Y);
+    return Point2D(point.x, point.y);
 }
 
 } // namespace curaengine::types::geometry::conversions

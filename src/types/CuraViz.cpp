@@ -72,10 +72,10 @@ CuraViz::CuraViz()
 
     cura_viz::Message message;
     cura_viz::Printer* printer_def = message.mutable_printer_def();
-    printer_def->mutable_bed_min()->set_x(machine_min.X);
-    printer_def->mutable_bed_min()->set_y(machine_min.Y);
-    printer_def->mutable_bed_max()->set_x(machine_max.X);
-    printer_def->mutable_bed_max()->set_y(machine_max.Y);
+    printer_def->mutable_bed_min()->set_x(machine_min.x);
+    printer_def->mutable_bed_min()->set_y(machine_min.y);
+    printer_def->mutable_bed_max()->set_x(machine_max.x);
+    printer_def->mutable_bed_max()->set_y(machine_max.y);
 
     send(message, false);
 }
@@ -135,8 +135,8 @@ void CuraViz::setup(const MixedLinesSet& lines, cura_viz::GeometricElement* elem
 void CuraViz::setup(const Point2LL& point, cura_viz::GeometricElement* element)
 {
     cura_viz::Point2LL* point_message = element->mutable_data()->mutable_point2ll();
-    point_message->set_x(point.X);
-    point_message->set_y(point.Y);
+    point_message->set_x(point.x);
+    point_message->set_y(point.y);
 }
 
 void CuraViz::setup(const Polyline& polyline, cura_viz::Polyline2LL* polyline_message)
@@ -169,10 +169,10 @@ void CuraViz::setup(const ExtrusionLine& line, cura_viz::Polyline2LL* polyline_m
 
 void CuraViz::setup(const Point2LL& start, const Point2LL& end, cura_viz::Segment2LL* segment_message)
 {
-    segment_message->mutable_start()->set_x(start.X);
-    segment_message->mutable_start()->set_y(start.Y);
-    segment_message->mutable_end()->set_x(end.X);
-    segment_message->mutable_end()->set_y(end.Y);
+    segment_message->mutable_start()->set_x(start.x);
+    segment_message->mutable_start()->set_y(start.y);
+    segment_message->mutable_end()->set_x(end.x);
+    segment_message->mutable_end()->set_y(end.y);
 }
 
 void CuraViz::send(const Point2LL& point, const std::string& name, const std::string& step_name)

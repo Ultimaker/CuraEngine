@@ -9,7 +9,7 @@
 #include "TreeModelVolumes.h"
 #include "TreeSupportSettings.h"
 #include "infill/Infill.h"
-#include "polyclipping/clipper.hpp"
+#include <clipper2/clipper.h>
 #include "types/Coord_t.h"
 #include "types/EFillMethod.h"
 #include "types/geometry/LinesSet.h"
@@ -261,14 +261,14 @@ inline types::geometry::OpenLinesSet toPolylines(const types::geometry::Shape& p
     // Offset in steps.
     for (const size_t i : ranges::views::iota(0UL, steps))
     {
-        ret = ret.offset(step_size, ClipperLib::jtRound).difference(collision).unionPolygons();
+        ret = ret.offset(step_size, Clipper2Lib::JoinType::Round).difference(collision).unionPolygons();
         // Ensure that if many offsets are done the performance does not suffer extremely by the new vertices of jtRound.
         if (i % 10 == 7 && simplifier)
         {
             ret = simplifier->polygon(ret);
         }
     }
-    ret = ret.offset(distance - steps * step_size, ClipperLib::jtRound); // Offset the remainder.
+    ret = ret.offset(distance - steps * step_size, Clipper2Lib::JoinType::Round); // Offset the remainder.
     if (simplifier)
     {
         ret = simplifier->polygon(ret);

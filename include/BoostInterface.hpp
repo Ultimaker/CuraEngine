@@ -37,7 +37,7 @@ struct point_traits<::curaengine::types::geometry::Point2LL>
 
     static inline coordinate_type get(const ::curaengine::types::geometry::Point2LL& point, orientation_2d orient)
     {
-        return (orient == HORIZONTAL) ? point.X : point.Y;
+        return (orient == HORIZONTAL) ? point.x : point.y;
     }
 };
 

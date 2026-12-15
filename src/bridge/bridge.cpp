@@ -439,9 +439,9 @@ void updateExpandedPolygon(
 
             // Add point to close anchoring to previous infill line
             expanded_polygon.pushBackIfFormingSegment(Point2LL(
-                linear_alg_2d::lineHorizontalLineIntersection(current_supporting_infill_line->getStart(), current_supporting_infill_line->getEnd(), next_start_position.Y)
+                linear_alg_2d::lineHorizontalLineIntersection(current_supporting_infill_line->getStart(), current_supporting_infill_line->getEnd(), next_start_position.y)
                     .value_or(0),
-                next_start_position.Y));
+                next_start_position.y));
 
             // Add point to start anchoring on new infill line
             expanded_polygon.pushBackIfFormingSegment(next_start_position);
@@ -471,7 +471,7 @@ void expandSegment(
     const TransformedSegment*& current_supporting_infill_line)
 {
     // 1 means expand to the right, -1 expand to the left
-    const int8_t expand_direction = utils::sign(segment.getEnd().Y - segment.getStart().Y);
+    const int8_t expand_direction = utils::sign(segment.getEnd().y - segment.getStart().y);
 
     // Make the list of expanded ranges for this segment
     std::vector<ExpansionRange> expanded_ranges = makeExpandedRanges(segment, infill_lines_below, expand_direction);

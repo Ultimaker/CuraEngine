@@ -25,38 +25,38 @@ bool ClosedPolyline::isValid() const
     return size() >= (explicitly_closed_ ? 4 : 3);
 }
 
-void ClosedPolyline::addPath(ClipperLib::Clipper& clipper, ClipperLib::PolyType poly_typ) const
+void ClosedPolyline::addPath(Clipper& clipper, Clipper2Lib::PathType poly_typ) const
 {
     if (! isExplicitlyClosed())
     {
         // Non-surface closed polylines are to be given explicitly closed to clipper, so make it closed
-        ClipperLib::Path closed_path = getPoints();
+        Clipper2Lib::Path64 closed_path = getPoints();
         closed_path.push_back(getPoints().front());
-        clipper.AddPath(closed_path, poly_typ, false);
+        clipper.AddPath(closed_path, poly_typ, true);
     }
     else
     {
-        clipper.AddPath(getPoints(), poly_typ, false);
+        clipper.AddPath(getPoints(), poly_typ, true);
     }
 }
 
 bool ClosedPolyline::inside(const Point2LL& p, bool border_result) const
 {
-    int res = ClipperLib::PointInPolygon(p, getPoints());
-    if (res == -1)
+    const Clipper2Lib::PointInPolygonResult res = Clipper2Lib::PointInPolygon(p, getPoints());
+    if (res == Clipper2Lib::PointInPolygonResult::IsOn)
     {
         return border_result;
     }
-    return res == 1;
+    return res == Clipper2Lib::PointInPolygonResult::IsInside;
 }
 
-bool ClosedPolyline::inside(const ClipperLib::Path& polygon) const
+bool ClosedPolyline::inside(const Clipper2Lib::Path64& polygon) const
 {
     return ranges::all_of(
         *this,
         [&polygon](const auto& point)
         {
-            return ClipperLib::PointInPolygon(point, polygon);
+            return Clipper2Lib::PointInPolygon(point, polygon) != Clipper2Lib::PointInPolygonResult::IsOutside;
         });
 }
 

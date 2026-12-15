@@ -77,10 +77,10 @@ OpenLinesSet RegularNGonalInfill::generateRegularNGonalLines(
         return {};
     }
 
-    const int start_col = bounding_box.min_.X / pattern_width - 1;
-    const int end_col = (bounding_box.max_.X / pattern_width) + 1;
-    const int start_row = bounding_box.min_.Y / pattern_height - 1;
-    const int end_row = (bounding_box.max_.Y / pattern_height) + 1;
+    const int start_col = bounding_box.min_.x / pattern_width - 1;
+    const int end_col = (bounding_box.max_.x / pattern_width) + 1;
+    const int start_row = bounding_box.min_.y / pattern_height - 1;
+    const int end_row = (bounding_box.max_.y / pattern_height) + 1;
 
     OpenLinesSet raw_lines;
     for (int col = start_col; col <= end_col; ++col)
@@ -113,7 +113,7 @@ std::array<RegularNGonalInfill::SegmentsPattern, 2>
 {
     const Point2LL segment_up = types::geometry::conversions::toPoint2LL(Point2D(0, segment_up_length));
     const Point2LL segment_right = types::geometry::conversions::toPoint2LL(Point2D(segment_right_x, segment_right_y));
-    const Point2LL segment_left(-segment_right.X, segment_right.Y);
+    const Point2LL segment_left(-segment_right.x, segment_right.y);
 
     return { SegmentsPattern{ .segments = { segment_up, segment_left, segment_up, segment_right }, .delta_x = -absolute_delta_x },
              SegmentsPattern{ .segments = { segment_up, segment_right, segment_up, segment_left }, .delta_x = absolute_delta_x } };

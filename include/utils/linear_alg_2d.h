@@ -19,16 +19,16 @@ namespace curaengine::utils::linear_alg_2d
 {
 inline short pointLiesOnTheRightOfLine(const types::geometry::Point2LL& p, const types::geometry::Point2LL& p0, const types::geometry::Point2LL& p1)
 {
-    // no tests unless the segment p0-p1 is at least partly at, or to right of, p.X
-    if (std::max(p0.X, p1.X) >= p.X)
+    // no tests unless the segment p0-p1 is at least partly at, or to right of, p.x
+    if (std::max(p0.x, p1.x) >= p.x)
     {
-        const types::coord_t pd_y = p1.Y - p0.Y;
+        const types::coord_t pd_y = p1.y - p0.y;
         if (pd_y < 0) // p0->p1 is 'falling'
         {
-            if (p1.Y <= p.Y && p0.Y > p.Y) // candidate
+            if (p1.y <= p.y && p0.y > p.y) // candidate
             {
-                // dx > 0 if intersection is to right of p.X
-                const types::coord_t dx = (p1.X - p0.X) * (p1.Y - p.Y) - (p1.X - p.X) * pd_y;
+                // dx > 0 if intersection is to right of p.x
+                const types::coord_t dx = (p1.x - p0.x) * (p1.y - p.y) - (p1.x - p.x) * pd_y;
                 if (dx == 0) // includes p == p1
                 {
                     return 0;
@@ -39,12 +39,12 @@ inline short pointLiesOnTheRightOfLine(const types::geometry::Point2LL& p, const
                 }
             }
         }
-        else if (p.Y >= p0.Y)
+        else if (p.y >= p0.y)
         {
-            if (p.Y < p1.Y) // candidate for p0->p1 'rising' and includes p.Y
+            if (p.y < p1.y) // candidate for p0->p1 'rising' and includes p.y
             {
-                // dx > 0 if intersection is to right of p.X
-                const types::coord_t dx = (p1.X - p0.X) * (p.Y - p0.Y) - (p.X - p0.X) * pd_y;
+                // dx > 0 if intersection is to right of p.x
+                const types::coord_t dx = (p1.x - p0.x) * (p.y - p0.y) - (p.x - p0.x) * pd_y;
                 if (dx == 0) // includes p == p0
                 {
                     return 0;
@@ -54,13 +54,13 @@ inline short pointLiesOnTheRightOfLine(const types::geometry::Point2LL& p, const
                     return 1;
                 }
             }
-            else if (p.Y == p1.Y)
+            else if (p.y == p1.y)
             {
                 // some special cases here, points on border:
                 // - p1 exactly matches p (might otherwise be missed)
                 // - p0->p1 exactly horizontal, and includes p.
-                // (we already tested std::max(p0.X,p1.X) >= p.X )
-                if (p.X == p1.X || (pd_y == 0 && std::min(p0.X, p1.X) <= p.X))
+                // (we already tested std::max(p0.x,p1.x) >= p.x )
+                if (p.x == p1.x || (pd_y == 0 && std::min(p0.x, p1.x) <= p.x))
                 {
                     return 0;
                 }
@@ -378,7 +378,7 @@ double getAngleLeft(const types::geometry::Point2LL& a, const types::geometry::P
  */
 inline types::coord_t pointIsLeftOfLine(const types::geometry::Point2LL& p, const types::geometry::Point2LL& a, const types::geometry::Point2LL& b)
 {
-    return (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X);
+    return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
 }
 
 /*!

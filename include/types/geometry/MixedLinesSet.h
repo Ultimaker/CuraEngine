@@ -35,7 +35,7 @@ public:
 
     MixedLinesSet(const ClosedLinesSet& lines);
 
-    MixedLinesSet(ClipperLib::PolyTree&& tree);
+    MixedLinesSet(Clipper2Lib::Paths64&& polylines, Clipper2Lib::Paths64&& polygons);
 
     /*!
      * \brief Computes the offset of all the polylines contained in the set. The polylines may
@@ -45,7 +45,7 @@ public:
      * \return A shape containing the offsetted polylines. This may contain many unjoined polygons,
      *         but no overlapping ones.
      */
-    [[nodiscard]] Shape offset(types::coord_t distance, ClipperLib::JoinType join_type = ClipperLib::jtMiter, double miter_limit = 1.2) const;
+    [[nodiscard]] Shape offset(types::coord_t distance, Clipper2Lib::JoinType join_type = Clipper2Lib::JoinType::Miter, double miter_limit = 1.2) const;
 
     MixedLinesSet intersection(const Shape& shape) const;
 

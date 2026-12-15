@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <list>
+
 #include "types/geometry/Polygon.h"
 #include "types/geometry/SquareGrid.h"
 

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "types/Coord_t.h"
+#include "types/generic.h"
 #include "types/geometry/Point2LL.h"
 
 namespace curaengine::types::geometry
@@ -12,7 +13,16 @@ namespace curaengine::types::geometry
 class PointMatrix;
 class Point3Matrix;
 
-const static int clipper_init = (0);
+
+/*!
+ * \brief Clipper64 that gives public access to the addition of a single path, to avoid wrapping it into a list of paths
+ */
+class Clipper : public Clipper2Lib::Clipper64
+{
+public:
+    using Clipper2Lib::Clipper64::AddPath;
+};
+
 inline constexpr size_t no_index = std::numeric_limits<size_t>::max();
 
 /*!
@@ -22,7 +32,7 @@ inline constexpr size_t no_index = std::numeric_limits<size_t>::max();
 class PointsSet
 {
 private:
-    ClipperLib::Path points_;
+    Clipper2Lib::Path64 points_;
 
 public:
     // Required for some std calls as a container
@@ -47,22 +57,22 @@ public:
     virtual ~PointsSet() = default;
 
     /*! \brief Constructor with an existing list of points */
-    explicit PointsSet(const ClipperLib::Path& points);
+    explicit PointsSet(const Clipper2Lib::Path64& points);
 
     /*! \brief Constructor that takes ownership of the given list of points */
-    explicit PointsSet(ClipperLib::Path&& points);
+    explicit PointsSet(Clipper2Lib::Path64&& points);
 
-    [[nodiscard]] const ClipperLib::Path& getPoints() const
+    [[nodiscard]] const Clipper2Lib::Path64& getPoints() const
     {
         return points_;
     }
 
-    ClipperLib::Path& getPoints()
+    Clipper2Lib::Path64& getPoints()
     {
         return points_;
     }
 
-    void setPoints(ClipperLib::Path&& points)
+    void setPoints(Clipper2Lib::Path64&& points)
     {
         points_ = points;
     }
@@ -91,6 +101,13 @@ public:
     void push_back(const const_iterator& begin, const const_iterator& end)
     {
         points_.insert(points_.end(), begin, end);
+    }
+
+    // Clipper2Lib::Point64 only accepts two arguments of the same type, so convert them explicitly (the same way implicit conversions would)
+    template<types::numeric X, types::numeric Y>
+    void emplace_back(const X x, const Y y)
+    {
+        points_.emplace_back(static_cast<types::coord_t>(x), static_cast<types::coord_t>(y));
     }
 
     void emplace_back(auto&&... args)

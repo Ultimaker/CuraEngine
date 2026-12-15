@@ -156,8 +156,8 @@ SVG::SVG(const std::string& filename, const AABB& aabb, const Point2LL& canvas_s
     : SVG(filename,
           aabb,
           std::min(
-              static_cast<double>(canvas_size.X - canvas_size.X / 5 * 2) / static_cast<double>(aabb.max_.X - aabb.min_.X),
-              static_cast<double>(canvas_size.Y - canvas_size.Y / 5) / static_cast<double>(aabb.max_.Y - aabb.min_.Y)),
+              static_cast<double>(canvas_size.x - canvas_size.x / 5 * 2) / static_cast<double>(aabb.max_.x - aabb.min_.x),
+              static_cast<double>(canvas_size.y - canvas_size.y / 5) / static_cast<double>(aabb.max_.y - aabb.min_.y)),
           canvas_size,
           background)
 {
@@ -191,8 +191,8 @@ SVG::SVG(const std::string& filename, const AABB& aabb, double scale, const Poin
     fprintf(out_, "<svg \n");
     fprintf(out_, "   xmlns=\"http://www.w3.org/2000/svg\"\n");
     fprintf(out_, "   xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\"\n");
-    fprintf(out_, "   height=\"%f\"\n", scale_ * static_cast<double>(aabb_.max_.Y - aabb_.min_.Y));
-    fprintf(out_, "   width=\"%f\"\n", scale_ * static_cast<double>(aabb_.max_.X - aabb_.min_.X));
+    fprintf(out_, "   height=\"%f\"\n", scale_ * static_cast<double>(aabb_.max_.y - aabb_.min_.y));
+    fprintf(out_, "   width=\"%f\"\n", scale_ * static_cast<double>(aabb_.max_.x - aabb_.min_.x));
     fprintf(out_, "   version=\"1.1\">\n");
     fprintf(out_, "  <g\n");
     fprintf(out_, "    inkscape:groupmode=\"layer\"\n");
@@ -234,12 +234,12 @@ void SVG::nextLayer()
 
 Point2LL SVG::transform(const Point2LL& p) const
 {
-    return Point2LL(std::llrint(static_cast<double>(p.X - aabb_.min_.X) * scale_), std::llrint(static_cast<double>(aabb_.max_.Y - p.Y) * scale_));
+    return Point2LL(std::llrint(static_cast<double>(p.x - aabb_.min_.x) * scale_), std::llrint(static_cast<double>(aabb_.max_.y - p.y) * scale_));
 }
 
 Point2D SVG::transformF(const Point2LL& p) const
 {
-    return Point2D(static_cast<double>(p.X - aabb_.min_.X) * scale_, static_cast<double>(aabb_.max_.Y - p.Y) * scale_);
+    return Point2D(static_cast<double>(p.x - aabb_.min_.x) * scale_, static_cast<double>(aabb_.max_.y - p.y) * scale_);
 }
 
 void SVG::writeComment(const std::string& comment) const
@@ -364,7 +364,7 @@ void SVG::write(const Point2LL& point, const VerticesAttributes& visual_attribut
 
         if (visual_attributes.write_coords)
         {
-            write(fmt::format("{},{}", point.X, point.Y), point, visual_attributes, false);
+            write(fmt::format("{},{}", point.x, point.y), point, visual_attributes, false);
         }
     }
 
@@ -612,28 +612,28 @@ void SVG::write(const LineAttributes& visual_attributes) const
 void SVG::writeCoordinateGrid(const coord_t grid_size, const VisualAttributes& visual_attributes, const bool flush) const
 {
     constexpr double dist_from_edge = 0.05; // As fraction of image width or height.
-    const coord_t min_x = aabb_.min_.X - (aabb_.min_.X % grid_size);
-    const coord_t min_y = aabb_.min_.Y - (aabb_.min_.Y % grid_size);
+    const coord_t min_x = aabb_.min_.x - (aabb_.min_.x % grid_size);
+    const coord_t min_y = aabb_.min_.y - (aabb_.min_.y % grid_size);
 
-    for (coord_t x = min_x; x < aabb_.max_.X; x += grid_size)
+    for (coord_t x = min_x; x < aabb_.max_.x; x += grid_size)
     {
-        write(Point2LL(x, aabb_.min_.Y), Point2LL(x, aabb_.max_.Y), visual_attributes);
+        write(Point2LL(x, aabb_.min_.y), Point2LL(x, aabb_.max_.y), visual_attributes);
         std::stringstream ss;
         ss << intToMm(x);
         write(
             ss.str(),
-            Point2LL(x, std::llrint(static_cast<double>(aabb_.min_.Y) + static_cast<double>(aabb_.max_.Y - aabb_.min_.Y) * dist_from_edge)),
+            Point2LL(static_cast<long long>(x), std::llrint(static_cast<double>(aabb_.min_.y) + static_cast<double>(aabb_.max_.y - aabb_.min_.y) * dist_from_edge)),
             visual_attributes.vertices,
             false);
     }
-    for (coord_t y = min_y; y < aabb_.max_.Y; y += grid_size)
+    for (coord_t y = min_y; y < aabb_.max_.y; y += grid_size)
     {
-        write(Point2LL(aabb_.min_.X, y), Point2LL(aabb_.max_.Y, y), visual_attributes);
+        write(Point2LL(aabb_.min_.x, y), Point2LL(aabb_.max_.y, y), visual_attributes);
         std::stringstream ss;
         ss << intToMm(y);
         write(
             ss.str(),
-            Point2LL(std::llrint(static_cast<double>(aabb_.min_.X) + static_cast<double>(aabb_.max_.X - aabb_.min_.X) * dist_from_edge), y),
+            Point2LL(std::llrint(static_cast<double>(aabb_.min_.x) + static_cast<double>(aabb_.max_.x - aabb_.min_.x) * dist_from_edge), static_cast<long long>(y)),
             visual_attributes.vertices,
             false);
     }

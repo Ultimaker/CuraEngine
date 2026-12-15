@@ -578,7 +578,7 @@ GCodePath& LayerPlan::addTravel_simple(const Point2LL& p, GCodePath* path)
 void LayerPlan::planPrime(double prime_blob_wipe_length)
 {
     forceNewPathStart();
-    GCodePath& prime_travel = addTravel_simple(getLastPlannedPositionOrStartingPosition() + Point2LL(0, mmToInt(prime_blob_wipe_length)));
+    GCodePath& prime_travel = addTravel_simple(getLastPlannedPositionOrStartingPosition() + Point2LL(coord_t{ 0 }, mmToInt(prime_blob_wipe_length)));
     prime_travel.retract = false;
     prime_travel.perform_z_hop = false;
     prime_travel.perform_prime = true;

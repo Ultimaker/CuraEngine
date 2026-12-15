@@ -90,19 +90,19 @@ void process(std::vector<Slicer*>& slicer_list)
 
             if (angle >= 90)
             {
-                layer.polygons_ = model_outlines.offset(width, ClipperLib::jtRound);
+                layer.polygons_ = model_outlines.offset(width, Clipper2Lib::JoinType::Round);
             }
             else
             {
                 Shape& mold_outline_above = mold_outline_above_per_mesh[mesh_idx]; // the outside of the mold on the layer above
-                layer.polygons_ = mold_outline_above.offset(-inset).unionPolygons(model_outlines.offset(width, ClipperLib::jtRound));
+                layer.polygons_ = mold_outline_above.offset(-inset).unionPolygons(model_outlines.offset(width, Clipper2Lib::JoinType::Round));
             }
 
             // add roofs
             if (roof_layer_count > 0 && layer_nr > 0)
             {
                 LayerIndex layer_nr_below = std::max(0, static_cast<int>(layer_nr - roof_layer_count));
-                Shape roofs = slicer.layers[layer_nr_below].polygons_.offset(width, ClipperLib::jtRound); // TODO: don't compute offset twice!
+                Shape roofs = slicer.layers[layer_nr_below].polygons_.offset(width, Clipper2Lib::JoinType::Round); // TODO: don't compute offset twice!
                 layer.polygons_ = layer.polygons_.unionPolygons(roofs);
             }
 

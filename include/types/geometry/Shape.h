@@ -58,7 +58,7 @@ public:
      * \brief Constructor that takes ownership of the given list of points
      * \param explicitely_closed Specify whether the given points form an explicitely closed line
      */
-    explicit Shape(ClipperLib::Paths&& paths, bool explicitely_closed = clipper_explicitely_closed_);
+    explicit Shape(Clipper2Lib::Paths64&& paths, bool explicitely_closed = clipper_explicitely_closed_);
 
     Shape& operator=(const Shape& other) = default;
 
@@ -66,9 +66,9 @@ public:
 
     ~Shape() override = default;
 
-    void emplace_back(ClipperLib::Paths&& paths, bool explicitely_closed = clipper_explicitely_closed_);
+    void emplace_back(Clipper2Lib::Paths64&& paths, bool explicitely_closed = clipper_explicitely_closed_);
 
-    void emplace_back(ClipperLib::Path&& path, bool explicitely_closed = clipper_explicitely_closed_);
+    void emplace_back(Clipper2Lib::Path64&& path, bool explicitely_closed = clipper_explicitely_closed_);
 
     void emplace_back(auto&&... args)
     {
@@ -79,9 +79,9 @@ public:
 
     [[nodiscard]] Shape difference(const Polygon& polygon) const;
 
-    [[nodiscard]] Shape unionPolygons(const Shape& other, ClipperLib::PolyFillType fill_type = ClipperLib::pftNonZero) const;
+    [[nodiscard]] Shape unionPolygons(const Shape& other, Clipper2Lib::FillRule fill_type = Clipper2Lib::FillRule::NonZero) const;
 
-    [[nodiscard]] Shape unionPolygons(const Polygon& polygon, ClipperLib::PolyFillType fill_type = ClipperLib::pftNonZero) const;
+    [[nodiscard]] Shape unionPolygons(const Polygon& polygon, Clipper2Lib::FillRule fill_type = Clipper2Lib::FillRule::NonZero) const;
 
     /*!
      * Union all polygons with each other (When polygons.add(polygon) has been called for overlapping polygons)
@@ -95,7 +95,7 @@ public:
      *  @note The behavior of this method is exactly the same, but it just exists because it allows
      *        for a performance optimization
      */
-    [[nodiscard]] Shape offset(types::coord_t distance, ClipperLib::JoinType join_type = ClipperLib::jtMiter, double miter_limit = 1.2) const;
+    [[nodiscard]] Shape offset(types::coord_t distance, Clipper2Lib::JoinType join_type = Clipper2Lib::JoinType::Miter, double miter_limit = 1.2) const;
 
     /*!
      * Intersect polylines with the area covered by the shape.
@@ -114,9 +114,9 @@ public:
     OpenLinesSet
         intersection(const LinesSet<LineType>& polylines, bool restitch = true, const types::coord_t max_stitch_distance = 10_mu, const bool split_into_segments = true) const;
 
-    [[nodiscard]] Shape xorPolygons(const Shape& other, ClipperLib::PolyFillType pft = ClipperLib::pftEvenOdd) const;
+    [[nodiscard]] Shape xorPolygons(const Shape& other, Clipper2Lib::FillRule pft = Clipper2Lib::FillRule::EvenOdd) const;
 
-    [[nodiscard]] Shape execute(ClipperLib::PolyFillType pft = ClipperLib::pftEvenOdd) const;
+    [[nodiscard]] Shape execute(Clipper2Lib::FillRule pft = Clipper2Lib::FillRule::EvenOdd) const;
 
     /*!
      * Check if we are inside the polygon.
@@ -237,7 +237,7 @@ public:
      */
     [[nodiscard]] Shape removePolygon(const Shape& to_be_removed, int same_distance = 0) const;
 
-    [[nodiscard]] Shape processEvenOdd(ClipperLib::PolyFillType poly_fill_type = ClipperLib::PolyFillType::pftEvenOdd) const;
+    [[nodiscard]] Shape processEvenOdd(Clipper2Lib::FillRule poly_fill_type = Clipper2Lib::FillRule::EvenOdd) const;
 
     /*!
      * Ensure the polygon is manifold, by removing small areas where the polygon touches itself.
@@ -264,9 +264,9 @@ public:
     [[nodiscard]] Shape removeNearSelfIntersections() const;
 
     /*!
-     * \brief Simplify the polygon lines using ClipperLib::SimplifyPolygons
+     * \brief Simplify the polygon lines using a union
      */
-    void simplify(ClipperLib::PolyFillType fill_type = ClipperLib::pftEvenOdd);
+    void simplify(Clipper2Lib::FillRule fill_type = Clipper2Lib::FillRule::EvenOdd);
 
     /*!
      * Calculates the intersections between the given segment and all the segments of the shape
@@ -310,10 +310,10 @@ private:
      * \param remove_holes Whether to remove empty holes or everything but the empty holes
      * \param ret Where to store polygons which are not empty holes
      */
-    void removeEmptyHolesProcessPolyTreeNode(const ClipperLib::PolyNode& node, const bool remove_holes, Shape& ret) const;
-    void splitIntoPartsProcessPolyTreeNode(ClipperLib::PolyNode* node, std::vector<SingleShape>& ret) const;
-    void sortByNestingProcessPolyTreeNode(ClipperLib::PolyNode* node, const size_t nesting_idx, std::vector<Shape>& ret) const;
-    void splitIntoPartsViewProcessPolyTreeNode(PartsView& parts_view, Shape& reordered, ClipperLib::PolyNode* node) const;
+    void removeEmptyHolesProcessPolyTreeNode(const Clipper2Lib::PolyPath64& node, const bool remove_holes, Shape& ret) const;
+    void splitIntoPartsProcessPolyTreeNode(Clipper2Lib::PolyPath64* node, std::vector<SingleShape>& ret) const;
+    void sortByNestingProcessPolyTreeNode(Clipper2Lib::PolyPath64* node, const size_t nesting_idx, std::vector<Shape>& ret) const;
+    void splitIntoPartsViewProcessPolyTreeNode(PartsView& parts_view, Shape& reordered, Clipper2Lib::PolyPath64* node) const;
 };
 
 } // namespace curaengine::types::geometry

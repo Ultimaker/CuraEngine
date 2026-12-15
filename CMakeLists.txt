@@ -289,7 +289,17 @@ if (ENABLE_ARCUS)
 endif ()
 
 find_package(mapbox-wagyu REQUIRED)
-find_package(clipper REQUIRED)
+include(FetchContent)
+set(CLIPPER2_UTILS OFF CACHE BOOL "" FORCE)
+set(CLIPPER2_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(CLIPPER2_TESTS OFF CACHE BOOL "" FORCE)
+set(CLIPPER2_USINGZ "OFF" CACHE STRING "" FORCE)
+FetchContent_Declare(Clipper2
+        GIT_REPOSITORY https://github.com/PolyClipping/Clipper2.git
+        GIT_TAG Clipper2_3.0.0
+        SOURCE_SUBDIR CPP
+        EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(Clipper2)
 find_package(RapidJSON REQUIRED)
 find_package(stb REQUIRED)
 find_package(Boost REQUIRED)
@@ -317,7 +327,7 @@ target_link_libraries(_CuraEngine
         spdlog::spdlog
         range-v3::range-v3
         fmt::fmt
-        clipper::clipper
+        Clipper2
         mapbox-wagyu::mapbox-wagyu
         rapidjson
         stb::stb
@@ -416,7 +426,7 @@ if (ENABLE_TESTING OR ENABLE_BENCHMARKS)
             _CuraEngine
             GTest::gtest
             GTest::gmock
-            clipper::clipper
+            Clipper2
             mapbox-wagyu::mapbox-wagyu
             $<$<TARGET_EXISTS:curaengine_grpc_definitions::curaengine_grpc_definitions>:curaengine_grpc_definitions::curaengine_grpc_definitions>
             $<$<TARGET_EXISTS:asio-grpc::asio-grpc>:asio-grpc::asio-grpc>

@@ -233,7 +233,7 @@ TEST_F(PolygonTest, differenceClockwiseTest)
         const size_t next_index = (point_index + 1) % outer.size();
         const Point2LL point = outer[point_index];
         const Point2LL next = outer[next_index];
-        area += (next.X - point.X) * (point.Y + next.Y);
+        area += (next.x - point.x) * (point.y + next.y);
     }
     EXPECT_LT(area, 0) << "Outer polygon should be counter-clockwise.";
 
@@ -244,7 +244,7 @@ TEST_F(PolygonTest, differenceClockwiseTest)
         const size_t next_index = (point_index + 1) % inner.size();
         const Point2LL point = inner[point_index];
         const Point2LL next = inner[next_index];
-        area += (next.X - point.X) * (point.Y + next.Y);
+        area += (next.x - point.x) * (point.y + next.y);
     }
     EXPECT_GT(area, 0) << "Inner polygon should be clockwise.";
 }

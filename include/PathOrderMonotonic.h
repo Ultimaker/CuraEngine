@@ -141,7 +141,7 @@ protected:
      */
     static double projectToVector(const types::geometry::Point2LL& point, const types::geometry::Point2D& direction)
     {
-        return types::geometry::Point2D::dot(types::geometry::Point2D(point.X, point.Y), direction);
+        return types::geometry::Point2D::dot(types::geometry::Point2D(point.x, point.y), direction);
     }
 
     /*!

@@ -52,7 +52,7 @@ std::vector<Point2LL> spreadDotsArea(const Shape& polygons, Point2LL grid_size)
 {
     std::vector<VariableWidthLines> dummy_toolpaths;
     Settings dummy_settings;
-    Infill infill_gen(EFillMethod::Lines, false, false, polygons, 0, grid_size.X, 0, 1, 0, 0, 0, 0, 0);
+    Infill infill_gen(EFillMethod::Lines, false, false, polygons, 0, grid_size.x, 0, 1, 0, 0, 0, 0, 0);
     Shape result_polygons;
     OpenLinesSet result_lines;
     infill_gen.generate(dummy_toolpaths, result_polygons, result_lines, dummy_settings, 0, SectionType::Dots); // FIXME: @jellespijker make sure the propper layer nr is used
@@ -62,16 +62,16 @@ std::vector<Point2LL> spreadDotsArea(const Shape& polygons, Point2LL grid_size)
         assert(line.size() == 2);
         Point2LL a = line[0];
         Point2LL b = line[1];
-        assert(a.X == b.X);
-        if (a.Y > b.Y)
+        assert(a.x == b.x);
+        if (a.y > b.y)
         {
             std::swap(a, b);
         }
-        for (coord_t y = a.Y - (a.Y % grid_size.Y) - grid_size.Y; y < b.Y; y += grid_size.Y)
+        for (coord_t y = a.y - (a.y % grid_size.y) - grid_size.y; y < b.y; y += grid_size.y)
         {
-            if (y < a.Y)
+            if (y < a.y)
                 continue;
-            result.emplace_back(a.X, y);
+            result.emplace_back(a.x, y);
         }
     }
     return result;
@@ -1346,10 +1346,10 @@ Shape connect(const Shape& input)
             for (size_t point_idx = 0; point_idx < outline.size(); point_idx++)
             {
                 Point2LL here = outline[point_idx];
-                if (here.Y > hole_point.Y && prev.Y <= hole_point.Y && here.Y != prev.Y)
+                if (here.y > hole_point.y && prev.y <= hole_point.y && here.y != prev.y)
                 {
-                    Point2LL intersection_point = prev + (here - prev) * (hole_point.Y - prev.Y) / (here.Y - prev.Y);
-                    coord_t dist = hole_point.X - intersection_point.X;
+                    Point2LL intersection_point = prev + (here - prev) * (hole_point.y - prev.y) / (here.y - prev.y);
+                    coord_t dist = hole_point.x - intersection_point.x;
                     if (dist > 0 && dist < best_dist)
                     {
                         best_dist = dist;
@@ -1377,7 +1377,7 @@ void fixSelfIntersections(const coord_t epsilon, Shape& polygon)
         return;
     }
 
-    const coord_t half_epsilon = std::max(10LL, (epsilon + 1) / 2);
+    const coord_t half_epsilon = std::max<coord_t>(10, (epsilon + 1) / 2);
 
     // Points too close to line segments should be moved a little away from those line segments, but less than epsilon,
     //   so at least half-epsilon distance between points can still be guaranteed.
@@ -1409,9 +1409,9 @@ void fixSelfIntersections(const coord_t epsilon, Shape& polygon)
                 {
                     const Point2LL& other = polygon[poly_idx][(point_idx + 1) % pathlen];
                     const Point2LL vec = linear_alg_2d::pointIsLeftOfLine(other, a, b) > 0 ? b - a : a - b;
-                    const coord_t len = std::max(types::geometry::vSize(vec), 1LL);
-                    pt.X += (-vec.Y * move_dist) / len;
-                    pt.Y += (vec.X * move_dist) / len;
+                    const coord_t len = std::max<coord_t>(types::geometry::vSize(vec), 1);
+                    pt.x += (-vec.y * move_dist) / len;
+                    pt.y += (vec.x * move_dist) / len;
                 }
             }
         }
@@ -1461,8 +1461,8 @@ Shape clipPolygonWithAABB(const Shape& src, const AABB& aabb)
 
         auto sides = [aabb](const Point2LL& p)
         {
-            return int(p.X < aabb.min_.X) * int(Side::Left) + int(p.X > aabb.max_.X) * int(Side::Right) + int(p.Y < aabb.min_.Y) * int(Side::Bottom)
-                 + int(p.Y > aabb.max_.Y) * int(Side::Top);
+            return int(p.x < aabb.min_.x) * int(Side::Left) + int(p.x > aabb.max_.x) * int(Side::Right) + int(p.y < aabb.min_.y) * int(Side::Bottom)
+                 + int(p.y > aabb.max_.y) * int(Side::Top);
         };
 
         int sides_prev = sides(path.back());
