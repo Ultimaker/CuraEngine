@@ -3,12 +3,13 @@
 
 #pragma once
 
+#include <clipper2/clipper.h>
+
 #include "SliceDataStorage.h"
 #include "TreeModelVolumes.h"
 #include "TreeSupport.h"
 #include "TreeSupportElement.h"
 #include "TreeSupportSettings.h"
-#include <clipper2/clipper.h>
 #include "types/Coord_t.h"
 
 namespace curaengine

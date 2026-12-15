@@ -3,13 +3,14 @@
 
 #pragma once
 
+#include <clipper2/clipper.h>
+
 #include <spdlog/spdlog.h>
 
 #include "SliceDataStorage.h"
 #include "TreeModelVolumes.h"
 #include "TreeSupportSettings.h"
 #include "infill/Infill.h"
-#include <clipper2/clipper.h>
 #include "types/Coord_t.h"
 #include "types/EFillMethod.h"
 #include "types/geometry/LinesSet.h"

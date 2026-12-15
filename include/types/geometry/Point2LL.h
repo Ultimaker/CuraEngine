@@ -7,9 +7,9 @@
 The integer point classes are used as soon as possible and represent microns in 2D or 3D space.
 Integer points are used to avoid floating point rounding errors, and because Clipper uses them.
 */
+#include <clipper2/clipper.h>
 #include <cmath>
 #include <limits>
-#include <clipper2/clipper.h>
 
 #include "types/AngleDegrees.h"
 #include "types/AngleRadians.h"

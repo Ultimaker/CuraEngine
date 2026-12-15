@@ -5,8 +5,8 @@
 
 
 // Include Clipper to get the Clipper2Lib::Point64 definition, which we reuse as Point definition.
-#include <cmath>
 #include <clipper2/clipper.h>
+#include <cmath>
 
 #include "types/generic.h"
 #include "utils/math.h"

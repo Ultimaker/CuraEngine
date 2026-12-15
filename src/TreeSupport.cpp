@@ -471,8 +471,9 @@ void TreeSupport::mergeHelper(
 
                     erase.emplace_back(reduced_check.first);
                     erase.emplace_back(influence.first);
-                    const Shape merge
-                        = intersect.unionPolygons(intersect_to_model).offset(config.getRadius(key), Clipper2Lib::JoinType::Round).difference(volumes_.getCollision(0, layer_idx - 1));
+                    const Shape merge = intersect.unionPolygons(intersect_to_model)
+                                            .offset(config.getRadius(key), Clipper2Lib::JoinType::Round)
+                                            .difference(volumes_.getCollision(0, layer_idx - 1));
                     // ^^^ Regular union should be preferable here as Polygons tend to only become smaller through rounding errors (smaller!=has smaller area as holes have a
                     // negative area.).
                     //     And if this area disappears because of rounding errors, the only downside is that it can not merge again on this layer.

@@ -992,7 +992,8 @@ void FffPolygonGenerator::processOozeShield(SliceDataStorage& storage)
     {
         constexpr bool around_support = true;
         constexpr bool around_prime_tower = false;
-        storage.ooze_shield.push_back(storage.getLayerOutlines(layer_nr, around_support, around_prime_tower).offset(ooze_shield_dist, Clipper2Lib::JoinType::Round).getOutsidePolygons());
+        storage.ooze_shield.push_back(
+            storage.getLayerOutlines(layer_nr, around_support, around_prime_tower).offset(ooze_shield_dist, Clipper2Lib::JoinType::Round).getOutsidePolygons());
     }
 
     const AngleDegrees angle = mesh_group_settings.get<AngleDegrees>("ooze_shield_angle");

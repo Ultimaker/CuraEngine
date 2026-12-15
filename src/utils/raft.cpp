@@ -44,7 +44,8 @@ void generate(SliceDataStorage& storage)
         Shape draft_shield_raft
             = storage.draft_protection_shield
                   .offset(shield_line_width_layer0) // start half a line width outside shield
-                  .difference(storage.draft_protection_shield.offset(-max_raft_distance - shield_line_width_layer0 / 2, Clipper2Lib::JoinType::Round)); // end distance inside shield
+                  .difference(
+                      storage.draft_protection_shield.offset(-max_raft_distance - shield_line_width_layer0 / 2, Clipper2Lib::JoinType::Round)); // end distance inside shield
         storage.raft_base_outline = storage.raft_base_outline.unionPolygons(draft_shield_raft);
         storage.raft_surface_outline = storage.raft_surface_outline.unionPolygons(draft_shield_raft);
         storage.raft_interface_outline = storage.raft_interface_outline.unionPolygons(draft_shield_raft);
