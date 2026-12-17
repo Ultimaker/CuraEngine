@@ -72,6 +72,7 @@ class LayerPlan : public types::NoCopy
     friend class LayerPlanBuffer;
 #ifdef BUILD_TESTS
     friend class AddTravelTest;
+    friend class LayerPlanTest;
     friend class DISABLED_FffGcodeWriterTest_SurfaceGetsExtraInfillLinesUnderIt_Test;
     friend class AntiOozeAmountsTest;
     FRIEND_TEST(AntiOozeAmountsTest, ComputeAntiOozeAmounts);
@@ -164,6 +165,13 @@ private:
     std::optional<std::pair<types::Acceleration, types::Velocity>>
         first_extrusion_acc_jerk_; //!< The acceleration and jerk rates of the first extruded move (if this layer is not empty).
     std::optional<std::pair<types::Acceleration, types::Velocity>> next_layer_acc_jerk_; //!< If there is a next layer, the first acceleration and jerk it starts with.
+
+    struct NextLayerHopReturn
+    {
+        types::Velocity fastest_speed; //!< Highest possible return speed.
+        types::coord_t z; //!< Height of the next layer.
+    };
+    std::optional<NextLayerHopReturn> next_layer_hop_return_; //!< Conservative timing for a cool-lift hop that ends on the next layer.
     bool was_inside_; //!< Whether the last planned (extrusion) move was inside a layer part
     bool is_inside_; //!< Whether the destination of the next planned travel move is inside a layer part
     types::geometry::Shape comb_boundary_minimum_; //!< The minimum boundary within which to comb, or to move into when performing a retraction.
