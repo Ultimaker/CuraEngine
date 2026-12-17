@@ -1,7 +1,7 @@
 // Copyright (c) 2026 UltiMaker
 // CuraEngine is released under the terms of the AGPLv3 or higher.
 
-#include "communication/ArcusCommunicationPrivate.h"
+#include "communication/arcus/ArcusCommunication.h"
 
 #include <array>
 #include <cmath>
@@ -12,39 +12,53 @@
 
 #include "Application.h"
 #include "ExtruderTrain.h"
-#include "MockSocket.h"
+#include "Mesh.h"
+#include "MeshGroup.h"
 #include "Slice.h"
 #include "types/Coord_t.h"
 
 // NOLINTBEGIN(*-magic-numbers)
 namespace curaengine
 {
-using namespace communication;
+using namespace communication::arcus;
 using namespace types;
 using namespace types::geometry;
 using namespace utils;
 
-constexpr size_t gk_test_num_mesh_groups = 1;
 /*
- * Fixture with an instance of Private that sets up the mock socket
- * correctly.
+ * Fixture that sets up a slice, and gives access to the functions that read the messages from Cura.
  */
 class ArcusCommunicationPrivateTest : public testing::Test
 {
 public:
-    ArcusCommunication::Private* instance;
-
     void SetUp() override
     {
-        instance = new ArcusCommunication::Private();
-        instance->socket = new MockSocket();
-        Application::getInstance().current_slice_ = std::make_shared<Slice>(gk_test_num_mesh_groups);
+        Application::getInstance().current_slice_ = std::make_shared<Slice>();
     }
 
-    void TearDown() override
+    static Scene& scene()
     {
-        delete instance->socket;
-        delete instance;
+        return Application::getInstance().current_slice_->scene;
+    }
+
+    static void readGlobalSettingsMessage(const ::cura::proto::SettingList& message)
+    {
+        ArcusCommunication::readGlobalSettingsMessage(message, scene().settings);
+    }
+
+    static void readExtruderSettingsMessage(const google::protobuf::RepeatedPtrField<::cura::proto::Extruder>& messages)
+    {
+        ArcusCommunication::readExtruderSettingsMessage(messages, scene());
+    }
+
+    static void readMeshGroupMessage(const ::cura::proto::MeshGroup& message)
+    {
+        ArcusCommunication::readMeshGroupMessage(message, scene());
+    }
+
+    static void readObjectMessage(const ::cura::proto::Object& message)
+    {
+        ArcusCommunication::readObjectMessage(message, scene().extruders, *scene().getMeshGroups().back());
     }
 
     /*
@@ -94,7 +108,7 @@ TEST_F(ArcusCommunicationPrivateTest, ReadGlobalSettingsMessage)
     loadTestSettings(settings_res, &global_settings, &raw_settings);
 
     // The call it's actually all about:
-    instance->readGlobalSettingsMessage(global_settings);
+    readGlobalSettingsMessage(global_settings);
 
     // Check if they are equal in general:
     const auto& settings = Application::getInstance().current_slice_->scene.settings;
@@ -121,7 +135,7 @@ TEST_F(ArcusCommunicationPrivateTest, ReadSingleExtruderSettingsMessage)
 
     Application::getInstance().current_slice_->scene.settings.add("machine_extruder_count", "1");
     // Run the call that we're testing.
-    instance->readExtruderSettingsMessage(messages);
+    readExtruderSettingsMessage(messages);
 
     ASSERT_EQ(size_t(1), Application::getInstance().current_slice_->scene.extruders.size()) << "Reading the extruders must construct the correct amount of extruders in the scene.";
     EXPECT_EQ(setting_value, Application::getInstance().current_slice_->scene.extruders[0].settings_.get<std::string>("test_setting"));
@@ -149,7 +163,7 @@ TEST_F(ArcusCommunicationPrivateTest, ReadMultiExtruderSettingsMessage)
 
     Application::getInstance().current_slice_->scene.settings.add("machine_extruder_count", "2");
     // Run the call that we're testing.
-    instance->readExtruderSettingsMessage(messages);
+    readExtruderSettingsMessage(messages);
 
     ASSERT_EQ(size_t(2), Application::getInstance().current_slice_->scene.extruders.size()) << "Reading the extruders must construct the correct amount of extruders in the scene.";
     EXPECT_EQ(std::string("First"), Application::getInstance().current_slice_->scene.extruders[0].settings_.get<std::string>("What extruder are you?"));
@@ -159,16 +173,17 @@ TEST_F(ArcusCommunicationPrivateTest, ReadMultiExtruderSettingsMessage)
 TEST_F(ArcusCommunicationPrivateTest, ReadMeshGroupMessage)
 {
     // Setup:
-    ::cura::proto::ObjectList mesh_message;
+    ::cura::proto::MeshGroup mesh_group_message;
+    ::cura::proto::Object mesh_message;
     Application::getInstance().current_slice_->scene.extruders.push_back(ExtruderTrain(0, nullptr)); // We do need the extruder to be declared first
 
     // - Load 'global' settings:
     std::unordered_map<std::string, std::string> raw_settings;
     const auto settings_res = std::filesystem::path(__FILE__).parent_path().parent_path().append("test_global_settings.txt").string();
-    loadTestSettings(settings_res, &mesh_message, &raw_settings);
+    loadTestSettings(settings_res, &mesh_group_message, &raw_settings);
 
     // - Create mesh-message-mesh:
-    ::cura::proto::Object* mesh = mesh_message.add_objects();
+    ::cura::proto::Object* mesh = &mesh_message;
 
     // - - Read cube vertices from a test-file, then add to message:
     std::ifstream cube_verts_file(std::filesystem::path(__FILE__).parent_path().parent_path().append("cube_vertices.txt").string());
@@ -210,13 +225,13 @@ TEST_F(ArcusCommunicationPrivateTest, ReadMeshGroupMessage)
     }
 
     // The call it's actually all about:
-    instance->readMeshGroupMessage(mesh_message);
+    readMeshGroupMessage(mesh_group_message);
+    readObjectMessage(mesh_message);
 
     // Checks:
-    auto& scene = Application::getInstance().current_slice_->scene;
-    ASSERT_FALSE(scene.mesh_groups.empty());
+    ASSERT_FALSE(scene().getMeshGroups().empty());
 
-    auto& meshes = scene.mesh_groups[0].meshes;
+    auto& meshes = scene().getMeshGroups()[0]->meshes;
     ASSERT_FALSE(meshes.empty());
 
     auto& vertices = meshes[0].vertices_;

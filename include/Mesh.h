@@ -81,6 +81,8 @@ public:
         const std::optional<types::geometry::Point2F>& uv0 = std::nullopt,
         const std::optional<types::geometry::Point2F>& uv1 = std::nullopt,
         const std::optional<types::geometry::Point2F>& uv2 = std::nullopt); //!< add a face to the mesh without settings it's connected_faces.
+    void reserveFaces(const size_t face_count); //!< preallocates the memory for the given number of faces
+    void reserveVertices(const size_t vertex_count); //!< preallocates the memory for the given number of (unique, once melded) vertices
     void clear(); //!< clears all data
     void finish(); //!< complete the model : set the connected_face_index fields of the faces.
 

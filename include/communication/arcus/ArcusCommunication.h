@@ -2,15 +2,27 @@
 // CuraEngine is released under the terms of the AGPLv3 or higher
 
 #pragma once
-#ifdef ARCUS
 
-#ifdef BUILD_TESTS
-#include <gtest/gtest_prod.h>
-#endif
+#include <cstdint>
 #include <memory>
+#include <string>
+#include <vector>
 
-#include "Communication.h"
 #include "Cura.pb.h"
+#include "communication/Communication.h" //The class we're implementing.
+#include "types/Coord_t.h"
+#include "types/Duration.h"
+#include "types/LayerIndex.h"
+#include "types/Velocity.h"
+#include "types/geometry/Point3LL.h"
+
+namespace google::protobuf
+{
+
+template<class Field>
+class RepeatedPtrField;
+
+} // namespace google::protobuf
 
 // Forward declarations to speed up compilation.
 namespace Arcus
@@ -18,26 +30,42 @@ namespace Arcus
 class Socket;
 }
 
-namespace curaengine::types::geometry
-{
-class Polygon;
-}
-
-#ifdef BUILD_TESTS
 namespace curaengine
 {
+
+class Settings;
+class Scene;
+class MeshGroup;
+class Mesh;
+class Slice;
+
+#ifdef BUILD_TESTS
 class ArcusCommunicationTest;
 class ArcusCommunicationPrivateTest;
-class ArcusCommunicationTest_FlushGCodeTest_Test;
 class ArcusCommunicationTest_HasSlice_Test;
+class ArcusCommunicationTest_HasSliceOnlyOnce_Test;
 class ArcusCommunicationTest_SendLayerComplete_Test;
 class ArcusCommunicationTest_SendProgress_Test;
-} // namespace curaengine
 #endif
 
-namespace curaengine::communication
+} // namespace curaengine
+
+namespace cura::proto
 {
 
+class SettingList;
+class Extruder;
+class MeshGroup;
+class Object;
+class Layer;
+class Slice;
+
+} // namespace cura::proto
+
+namespace curaengine::communication::arcus
+{
+namespace proto = ::cura::proto;
+class PathCompiler;
 
 /*
  * \brief Communication class that connects via libArcus to Cura's front-end.
@@ -46,18 +74,16 @@ class ArcusCommunication : public Communication
 {
 #ifdef BUILD_TESTS
     friend class ::curaengine::ArcusCommunicationTest;
-    friend class ::curaengine::ArcusCommunicationTest_FlushGCodeTest_Test;
     friend class ::curaengine::ArcusCommunicationTest_HasSlice_Test;
+    friend class ::curaengine::ArcusCommunicationTest_HasSliceOnlyOnce_Test;
     friend class ::curaengine::ArcusCommunicationTest_SendLayerComplete_Test;
     friend class ::curaengine::ArcusCommunicationTest_SendProgress_Test;
     friend class ::curaengine::ArcusCommunicationPrivateTest;
 #endif
+
 public:
     /*
-     * \brief Construct a new communicator that listens to libArcus messages via
-     * a network socket.
-     * \param ip The IP address to connect the socket to.
-     * \param port The port number to connect the socket to.
+     * \brief Construct a new communicator that talks to Cura via libArcus, through a network socket.
      */
     ArcusCommunication();
 
@@ -67,17 +93,21 @@ public:
     ~ArcusCommunication();
 
     /*
-     * \brief Initialize and connect the socket
+     * \brief Initialize the socket and connect it to Cura.
+     * \param ip The IP address to connect the socket to.
+     * \param port The port number to connect the socket to.
+     * \return True if the connection has been established.
      */
-    void connect(const std::string& ip, const uint16_t port);
+    bool connect(const std::string& ip, uint16_t port);
 
     /* \brief Sends a piece of GCode that is ready to be exported */
     void sendGCodePart(const std::string& gcode_part) override;
 
     /*
-     * \brief Test if there are any more slices in the queue.
+     * \brief Wait for Cura to send a slice, and read all the messages that describe it.
+     * \return True when a slice is ready to be computed, false when the connection has been closed, or when a slice has already been computed.
      */
-    bool hasSlice() const override;
+    bool hasSlice() override;
 
     /*
      * \brief Send the current position to the front-end.
@@ -150,7 +180,7 @@ public:
     void sendPrintInformation(const std::vector<types::Duration>& time_estimates, const PrintInformation& print_information) const override;
 
     /*
-     * \brief Communicate to Arcus what our progress is.
+     * \brief Communicate to Cura what our progress is.
      */
     void sendProgress(double progress) const override;
 
@@ -178,28 +208,68 @@ private:
      */
     void setSocketMock(Arcus::Socket* socket);
 
-    /*
-     * \brief PIMPL pattern subclass that contains the private implementation.
+    /*!
+     * Send a message to Cura
+     * \param message The message to send, it is moved into the sending queue of the socket
      */
-    class Private;
+    template<class Message>
+    void sendMessage(Message&& message) const;
+
+    /*!
+     * Make an empty Slice object, given a received slice message
+     * @param slice_message The received messages
+     * @return A Slice object, properly setup with the slice_message data
+     */
+    static std::shared_ptr<Slice> makeSlice(const proto::Slice& slice_message);
+
+    /*!
+     * Reads the global settings from a Protobuf message.
+     * \param global_settings_message The received global settings message
+     * \param settings The settings object to store the parsed values to
+     */
+    static void readGlobalSettingsMessage(const proto::SettingList& global_settings_message, Settings& settings);
+
+    /*!
+     * Reads the extruder settings from a Protobuf message
+     * @param extruder_messages The received message containing the extruders settings
+     * @param scene The scene object to store the parsed values to
+     */
+    static void readExtruderSettingsMessage(const google::protobuf::RepeatedPtrField<proto::Extruder>& extruder_messages, Scene& scene);
+
+    /*!
+     * \brief Reads a Protobuf message describing a mesh group.
+     * \param mesh_group_message The received message containing the mesh group basic data
+     * \param scene The scene object to store the parsed values to
+     */
+    static void readMeshGroupMessage(const proto::MeshGroup& mesh_group_message, Scene& scene);
+
+    /*!
+     * \brief Reads a Protobuf message describing an object on the build plate.
+     * \param object_message The received message containing the object data
+     * \param extruders The list of extruders already in the scene
+     * \param mesh_group The mesh group to add the new object to
+     */
+    static void readObjectMessage(const proto::Object& object_message, const std::vector<ExtruderTrain>& extruders, MeshGroup& mesh_group);
+
+    std::unique_ptr<Arcus::Socket> socket_; //!< The libArcus socket used for sending/receiving the messages
+    std::unique_ptr<PathCompiler> path_compiler; //!< The compiler that generates optimized layer plans to be sent for display
+    std::shared_ptr<Slice> current_slice_; //!< The Slice object created during a call to hasSlice()
+    int last_sent_progress{ -1 }; //!< Last sent progress promille (1/1000th). Used to not send duplicate messages with the same promille.
 
     /*
-     * \brief Pointer that contains the private implementation.
+     * \brief How often we've sliced so far during this run of CuraEngine.
+     *
+     * This is currently used to limit the number of slices per run to 1,
+     * because CuraEngine produced different output for each slice. The fix was
+     * to restart CuraEngine every time you make a slice.
+     *
+     * Once this bug is resolved, we can allow multiple slices for each run. Our
+     * intuition says that there might be some differences if we let stuff
+     * depend on the order of iteration in unordered_map or unordered_set,
+     * because those data structures will give a different order if more memory
+     * has already been reserved for them.
      */
-    const std::unique_ptr<Private> private_data;
-
-    /*
-     * \brief Another PIMPL pattern subclass for private implementation regarding the
-     * compilation of paths to Protobuf messages.
-     */
-    class PathCompiler;
-
-    /*
-     * \brief Pointer that contains the private implementation of the path compiler.
-     */
-    const std::unique_ptr<PathCompiler> path_compiler;
+    size_t slice_count_{ 0 };
 };
 
-} // namespace curaengine::communication
-
-#endif // ARCUS
+} // namespace curaengine::communication::arcus

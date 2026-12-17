@@ -1,14 +1,13 @@
 // Copyright (c) 2026 UltiMaker
 // CuraEngine is released under the terms of the AGPLv3 or higher
 
-#ifdef ARCUS
-
-#include "communication/Listener.h"
+#include "communication/arcus/Listener.h"
 
 #include <Arcus/Error.h>
+
 #include <spdlog/spdlog.h>
 
-namespace curaengine::communication
+namespace curaengine::communication::arcus
 {
 
 void Listener::stateChanged(Arcus::SocketState)
@@ -33,6 +32,4 @@ void Listener::error(const Arcus::Error& error)
     }
 }
 
-} // namespace curaengine::communication
-
-#endif // ARCUS
+} // namespace curaengine::communication::arcus

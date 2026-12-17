@@ -17,18 +17,22 @@
 #include <spdlog/sinks/dup_filter_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
+#ifndef __EMSCRIPTEN__
+#include <oneapi/tbb/global_control.h>
+#endif
 
 #include "Slice.h"
-#include "communication/ArcusCommunication.h"
-#include "communication/CommandLine.h"
-#include "communication/EmscriptenCommunication.h"
+#ifdef ARCUS
+#include "communication/arcus/ArcusCommunication.h" //To connect to Cura using libArcus.
+#endif
+#include "communication/command_line/CommandLine.h"
+#include "communication/emscripten/EmscriptenCommunication.h"
 #include "progress/Progress.h"
 #include "types/ThreadPool.h"
 #include "utils/string.h"
 
 namespace curaengine
 {
-using namespace communication;
 using namespace progress;
 using namespace types;
 using namespace types::geometry;
@@ -68,15 +72,22 @@ Application& Application::getInstance()
 void Application::connect()
 {
     std::string ip = "127.0.0.1";
-    int port = 49674;
+    uint16_t port = 49674;
 
     // Parse port number from IP address.
-    std::string ip_port(argv_[2]);
-    std::size_t found_pos = ip_port.find(':');
-    if (found_pos != std::string::npos)
+    if (argc_ > 2)
     {
-        ip = ip_port.substr(0, found_pos);
-        port = std::stoi(ip_port.substr(found_pos + 1).data());
+        const std::string ip_port(argv_[2]);
+        const std::size_t found_pos = ip_port.find(':');
+        if (found_pos != std::string::npos)
+        {
+            ip = ip_port.substr(0, found_pos);
+            port = static_cast<uint16_t>(std::stoi(ip_port.substr(found_pos + 1)));
+        }
+        else
+        {
+            ip = ip_port;
+        }
     }
 
     int n_threads;
@@ -109,8 +120,12 @@ void Application::connect()
         }
     }
 
-    auto arcus_communication = std::make_shared<ArcusCommunication>();
-    arcus_communication->connect(ip, port);
+    auto arcus_communication = std::make_shared<communication::arcus::ArcusCommunication>();
+    if (! arcus_communication->connect(ip, port))
+    {
+        spdlog::error("Failed to connect to Cura at {}:{}", ip, port);
+        return;
+    }
     communication_ = arcus_communication;
 }
 #endif // ARCUS
@@ -226,9 +241,9 @@ void Application::slice()
         arguments.emplace_back(argv_[argument_index]);
     }
 #ifdef __EMSCRIPTEN__
-    communication_ = std::make_shared<EmscriptenCommunication>(arguments);
+    communication_ = std::make_shared<communication::emscripten::EmscriptenCommunication>(arguments);
 #else
-    communication_ = std::make_shared<CommandLine>(arguments);
+    communication_ = std::make_shared<communication::command_line::CommandLine>(arguments);
 #endif
 }
 
@@ -248,13 +263,13 @@ void Application::run(const size_t argc, char** argv)
     }
 
 #ifdef ARCUS
-    if (utils::stringcasecompare(argv[1], "connect") == 0)
+    if (stringcasecompare(argv[1], "connect") == 0)
     {
         connect();
     }
     else
 #endif // ARCUS
-        if (utils::stringcasecompare(argv[1], "slice") == 0)
+        if (stringcasecompare(argv[1], "slice") == 0)
         {
             slice();
         }

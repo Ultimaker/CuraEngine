@@ -2,11 +2,10 @@
 // CuraEngine is released under the terms of the AGPLv3 or higher.
 
 #pragma once
-#ifdef ARCUS // Extends from Arcus::SocketListener, so only compile if we're using libArcus.
 
 #include <Arcus/SocketListener.h>
 
-namespace curaengine::communication
+namespace curaengine::communication::arcus
 {
 
 /*
@@ -32,6 +31,4 @@ public:
     void error(const Arcus::Error& error) override;
 };
 
-} // namespace curaengine::communication
-
-#endif // ARCUS
+} // namespace curaengine::communication::arcus

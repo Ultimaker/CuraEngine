@@ -12,7 +12,7 @@ option(ENABLE_TESTING "Build with unit tests" OFF)
 option(ENABLE_BENCHMARKS "Build with Benchmarks" OFF)
 option(EXTENSIVE_WARNINGS "Build with all warnings" ON)
 option(ENABLE_PLUGINS "Build with plugins" ON)
-option(ENABLE_REMOTE_PLUGINS "Build with all warnings" OFF)
+option(ENABLE_REMOTE_PLUGINS "Build with remote plugins" OFF)
 option(ENABLE_SENTRY "Send crash data via Sentry" OFF)
 option(ENABLE_MORE_COMPILER_OPTIMIZATION_FLAGS "Enable more optimization flags" ON)
 option(USE_SYSTEM_LIBS "Use the system libraries if available" OFF)
@@ -125,11 +125,8 @@ set(engine_SRCS # Except main.cpp.
         src/bridge/BridgeAngleScoringCriterion.cpp
         src/bridge/AlignShapeScoringCriterion.cpp
 
-        src/communication/ArcusCommunication.cpp
-        src/communication/ArcusCommunicationPrivate.cpp
-        src/communication/CommandLine.cpp
-        src/communication/EmscriptenCommunication.cpp
-        src/communication/Listener.cpp
+        src/communication/command_line/CommandLine.cpp
+        src/communication/emscripten/EmscriptenCommunication.cpp
 
         src/gcode/GCodeExport.cpp
         src/gcode/FixedGCodePart.cpp
@@ -243,7 +240,15 @@ set(engine_SRCS # Except main.cpp.
         src/types/geometry/conversions/Point2D_Point2LL.cpp
 )
 
+if (ENABLE_ARCUS)
+    list(APPEND engine_SRCS
+            src/communication/arcus/ArcusCommunication.cpp
+            src/communication/arcus/Listener.cpp
+            src/communication/arcus/PathCompiler.cpp)
+endif ()
+
 add_library(_CuraEngine STATIC ${engine_SRCS} ${engine_PB_SRCS})
+
 if (ENABLE_THREADING)
     use_threads(_CuraEngine)
 endif ()
@@ -404,7 +409,6 @@ if (ENABLE_TESTING OR ENABLE_BENCHMARKS)
                 ArcusCommunicationPrivateTest)
         list(APPEND TESTS_HELPERS_SRC tests/arcus/MockSocket.cpp)
     endif ()
-
     add_library(test_helpers ${TESTS_HELPERS_SRC})
     target_compile_definitions(test_helpers PUBLIC $<$<BOOL:${BUILD_TESTING}>:BUILD_TESTS> $<$<BOOL:${ENABLE_ARCUS}>:ARCUS>)
     target_include_directories(test_helpers PUBLIC "include" ${CMAKE_BINARY_DIR}/generated)

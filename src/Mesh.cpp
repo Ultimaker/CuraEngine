@@ -65,6 +65,17 @@ void Mesh::addFace(
     vertices_[face.vertex_index_[2]].connected_faces_.push_back(idx);
 }
 
+void Mesh::reserveFaces(const size_t face_count)
+{
+    faces_.reserve(face_count);
+}
+
+void Mesh::reserveVertices(const size_t vertex_count)
+{
+    vertices_.reserve(vertex_count);
+    vertex_hash_map_.reserve(vertex_count);
+}
+
 void Mesh::clear()
 {
     faces_.clear();

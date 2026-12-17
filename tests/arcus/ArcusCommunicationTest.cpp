@@ -7,9 +7,13 @@
 
 #include <gtest/gtest.h>
 
+#include "Application.h"
 #include "FffProcessor.h"
+#include "MeshGroup.h"
 #include "MockSocket.h"
-#include "communication/ArcusCommunicationPrivate.h"
+#include "Slice.h"
+#include "communication/arcus/ArcusCommunication.h"
+#include "communication/arcus/PathCompiler.h"
 #include "types/Coord_t.h"
 #include "types/LayerIndex.h"
 #include "types/geometry/Polygon.h"
@@ -19,7 +23,7 @@
 // NOLINTBEGIN(*-magic-numbers)
 namespace curaengine
 {
-using namespace communication;
+using namespace communication::arcus;
 using namespace types::geometry;
 using namespace types;
 using namespace utils;
@@ -91,6 +95,17 @@ public:
         delete ac;
         ac = nullptr;
     }
+
+    /*
+     * Make the front-end send the given messages to the engine.
+     */
+    void receive(std::initializer_list<std::shared_ptr<google::protobuf::Message>> messages)
+    {
+        for (const auto& message : messages)
+        {
+            socket->pushMessageToReceivedQueue(message);
+        }
+    }
 };
 
 TEST_F(ArcusCommunicationTest, SendGCodePartTest)
@@ -113,9 +128,32 @@ TEST_F(ArcusCommunicationTest, SendGCodePartTest)
 
 TEST_F(ArcusCommunicationTest, HasSlice)
 {
-    EXPECT_TRUE(ac->hasSlice());
-    ac->private_data->slice_count = 1;
+    auto slice = std::make_shared<::cura::proto::Slice>();
+    slice->mutable_global_settings()->add_settings()->set_name("machine_extruder_count");
+    slice->mutable_global_settings()->mutable_settings(0)->set_value("1");
+
+    receive({ slice, std::make_shared<::cura::proto::MeshGroup>(), std::make_shared<::cura::proto::StartSlice>() });
+    EXPECT_TRUE(ac->hasSlice()) << "A slice is ready to be computed after the StartSlice message.";
+    EXPECT_TRUE(socket->received_messages.empty());
+}
+
+TEST_F(ArcusCommunicationTest, HasSliceWithoutSlice)
+{
+    receive({ std::make_shared<::cura::proto::StartSlice>() });
+    EXPECT_FALSE(ac->hasSlice()) << "Nothing can be sliced if no Slice message has been received.";
+}
+
+TEST_F(ArcusCommunicationTest, HasSliceOnlyOnce)
+{
+    ac->slice_count_ = 1;
+    receive({ std::make_shared<::cura::proto::Slice>(), std::make_shared<::cura::proto::StartSlice>() });
     EXPECT_FALSE(ac->hasSlice()) << "Can't slice more than once.";
+    EXPECT_EQ(size_t(2), socket->received_messages.size()) << "No message must be read once the slice has been done.";
+}
+
+TEST_F(ArcusCommunicationTest, HasSliceSocketClosed)
+{
+    EXPECT_FALSE(ac->hasSlice()) << "The engine must stop when the socket is closed.";
 }
 
 TEST_F(ArcusCommunicationTest, SendFinishedSlicingTest)
@@ -130,7 +168,7 @@ TEST_F(ArcusCommunicationTest, SendLayerComplete)
     constexpr coord_t layer_z = 20;
     constexpr coord_t layer_thickness = 30;
     ac->sendLayerComplete(layer_nr, layer_z, layer_thickness);
-    const std::shared_ptr<::cura::proto::LayerOptimized> message = ac->private_data->getOptimizedLayerById(layer_nr);
+    const ::cura::proto::LayerOptimized* message = ac->path_compiler->getOptimizedLayerById(layer_nr);
     EXPECT_EQ(static_cast<google::protobuf::int32>(layer_nr), message->id()) << "getOptimizedLayerById() must return a layer with the correct ID.";
     EXPECT_EQ(static_cast<float>(layer_z), message->height());
     EXPECT_EQ(static_cast<float>(layer_thickness), message->thickness());
@@ -138,7 +176,9 @@ TEST_F(ArcusCommunicationTest, SendLayerComplete)
 
 TEST_F(ArcusCommunicationTest, SendProgress)
 {
-    ac->private_data->object_count = 2; // If there are two objects, all progress should get halved.
+    Application::getInstance().current_slice_ = std::make_shared<Slice>();
+    Application::getInstance().current_slice_->scene.appendMeshGroup(std::make_shared<MeshGroup>());
+    Application::getInstance().current_slice_->scene.appendMeshGroup(std::make_shared<MeshGroup>()); // If there are two mesh groups, all progress should get halved.
 
     ac->sendProgress(10);
     ASSERT_EQ(size_t(1), socket->sent_messages.size());

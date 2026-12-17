@@ -29,6 +29,11 @@ bool MockSocket::sendMessage(Arcus::MessagePtr message)
 
 Arcus::MessagePtr MockSocket::takeNextMessage()
 {
+    if (received_messages.empty())
+    {
+        return nullptr; // Like a real socket that has been closed
+    }
+
     Arcus::MessagePtr result = received_messages.front();
     received_messages.pop_front();
     return result;
