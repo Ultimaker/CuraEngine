@@ -25,6 +25,7 @@ jobs:
       security-events: write
       # Needed for GitHub OIDC token if publish_results is true
       id-token: write
+      contents: read
 
     steps:
       - name: "Checkout code"
