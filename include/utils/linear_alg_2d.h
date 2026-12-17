@@ -13,7 +13,8 @@
 namespace curaengine::types::geometry
 {
 class Point3Matrix;
-}
+class Point2D;
+} // namespace curaengine::types::geometry
 
 namespace curaengine::utils::linear_alg_2d
 {
@@ -89,6 +90,7 @@ bool segmentSegmentIntersection(
     const types::geometry::Point2LL& p4,
     float& t,
     float& u);
+
 bool lineLineIntersection(
     const types::geometry::Point2LL& p1,
     const types::geometry::Point2LL& p2,
@@ -422,6 +424,17 @@ types::coord_t getDist2FromLine(const types::geometry::Point2LL& p, const types:
  * \return The distance between the point and the line.
  */
 types::coord_t getDistFromLine(const types::geometry::Point2LL& p, const types::geometry::Point2LL& a, const types::geometry::Point2LL& b);
+
+/*!
+ * Get the distance from a point \p p to a ray, which is a half-line that starts at \p origin and goes infinitely in the direction \p direction.
+ * Before the origin, the closest point of the ray is its origin.
+ *
+ * \param p The point to measure the distance from.
+ * \param origin The start point of the ray.
+ * \param direction The direction of the ray, which must be normalized.
+ * \return The distance between the point and the ray.
+ */
+double getDistFromRay(const types::geometry::Point2D& p, const types::geometry::Point2D& origin, const types::geometry::Point2D& direction);
 
 /*!
  * Check whether a corner is acute or obtuse.
