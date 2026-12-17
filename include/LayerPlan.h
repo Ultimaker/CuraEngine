@@ -390,8 +390,10 @@ public:
      *
      * Additional procedures here are:
      * - If retraction is forced, always retract.
-     * - If the travel distance is shorter than the outer diameter of the nozzle
-     *   - Travel directly without combing, retraction or Z hop.
+     * - When combing is enabled, travel directly in these cases:
+     *   - The start and end XY positions are identical.
+     *   - The travel distance is below an explicitly supplied combing override.
+     *   - Both endpoints are outside, the segment clears the model, and it is shorter than the nozzle tip diameter.
      * - If combing is enabled, try a combing move.
      *   - If combing succeeds, i.e. there is a path to the destination
      *     - If the combed path is longer than retraction_combing_max_distance
@@ -411,7 +413,7 @@ public:
      * afterwards.
      * \param p The point to travel to.
      * \param force_retract Whether to force a retraction to occur or not occur.
-     * \param max_distance_ignore_combing If the travel distance is less than this value, combing will be ignored. nullopt means use the default value.
+     * \param max_distance_ignore_combing Explicit distance below which travel skips combing. With nullopt, the nozzle tip diameter is used as the default routing threshold.
      */
     routing::GCodePath& addTravel(
         const types::geometry::Point2LL& p,
