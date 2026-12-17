@@ -283,6 +283,7 @@ void FffGcodeWriter::findLayerSeamsForSpiralize(SliceDataStorage& storage, size_
 
     storage.spiralize_wall_outlines.assign(total_layers, nullptr); // default is no information available
     storage.spiralize_seam_vertex_indices.assign(total_layers, 0);
+    storage.spiralize_wall_is_spiral.assign(total_layers, false);
 
     int last_layer_nr = -1; // layer number of the last non-empty layer processed (for any extruder or mesh)
 
@@ -311,6 +312,7 @@ void FffGcodeWriter::findLayerSeamsForSpiralize(SliceDataStorage& storage, size_
                         storage.spiralize_seam_vertex_indices[layer_nr] = findSpiralizedLayerSeamVertexIndex(storage, mesh, layer_nr, last_layer_nr);
                         // save the wall outline for this layer so it can be used in the spiralize interpolation calculation
                         storage.spiralize_wall_outlines[layer_nr] = &layer.parts[0].spiral_wall;
+                        storage.spiralize_wall_is_spiral[layer_nr] = layer_nr >= mesh.getInitialBottomLayerCount();
                         last_layer_nr = layer_nr;
                         // ignore any further meshes/extruders for this layer
                         done_this_layer = true;
@@ -1946,7 +1948,7 @@ void FffGcodeWriter::addMeshPartToGCode(
     added_something = added_something | processSkin(storage, gcode_layer, mesh, extruder_nr, mesh_config, part);
 
     // After a layer part, make sure the nozzle is inside the comb boundary, so we do not retract on the perimeter.
-    if (added_something && (! mesh_group_settings.get<bool>("magic_spiralize") || gcode_layer.getLayerNr() < LayerIndex(mesh.settings.get<size_t>("initial_bottom_layers"))))
+    if (added_something && (! mesh_group_settings.get<bool>("magic_spiralize") || gcode_layer.getLayerNr() < LayerIndex(mesh.getInitialBottomLayerCount())))
     {
         coord_t innermost_wall_line_width = mesh.settings.get<coord_t>((mesh.settings.get<size_t>("wall_line_count") > 1) ? "wall_line_width_x" : "wall_line_width_0");
         if (gcode_layer.getLayerNr() == 0)
@@ -2624,7 +2626,7 @@ void FffGcodeWriter::processSpiralizedWall(
             last_seam_vertex_idx = storage.spiralize_seam_vertex_indices[layer_nr - 1];
         }
     }
-    const bool is_bottom_layer = (layer_nr == mesh.settings.get<LayerIndex>("initial_bottom_layers"));
+    const bool is_bottom_layer = (layer_nr == LayerIndex(mesh.getInitialBottomLayerCount()));
     const bool is_top_layer = ((size_t)layer_nr == (storage.spiralize_wall_outlines.size() - 1) || storage.spiralize_wall_outlines[layer_nr + 1] == nullptr);
     const int seam_vertex_idx = storage.spiralize_seam_vertex_indices[layer_nr]; // use pre-computed seam vertex index for current layer
     // output a wall slice that is interpolated between the last and current walls
@@ -2655,7 +2657,7 @@ std::optional<FffGcodeWriter::InsetsPreprocessResult> FffGcodeWriter::preProcess
     InsetsPreprocessResult result;
     if (Application::getInstance().current_slice_->scene.current_mesh_group->settings.get<bool>("magic_spiralize"))
     {
-        const auto initial_bottom_layers = LayerIndex(mesh.settings.get<size_t>("initial_bottom_layers"));
+        const auto initial_bottom_layers = LayerIndex(mesh.getInitialBottomLayerCount());
         const auto layer_nr = gcode_layer.getLayerNr();
         if ((layer_nr < initial_bottom_layers && part.wall_toolpaths.empty()) // The bottom layers in spiralize mode are generated using the variable width paths
             || (layer_nr >= initial_bottom_layers && part.spiral_wall.empty())) // The rest of the layers in spiralize mode are using the spiral wall
@@ -2972,7 +2974,7 @@ bool FffGcodeWriter::endProcessInsets(
     if (preprocess_result.spiralize)
     {
         bool added_something = false;
-        const auto initial_bottom_layers = LayerIndex(mesh.settings.get<size_t>("initial_bottom_layers"));
+        const auto initial_bottom_layers = LayerIndex(mesh.getInitialBottomLayerCount());
 
         if (gcode_layer.getLayerNr() == initial_bottom_layers && extruder_nr == mesh.settings.get<ExtruderTrain&>("wall_0_extruder_nr").extruder_nr_)
         { // on the last normal layer first make the outer wall normally and then start a second outer wall from the same hight, but gradually moving upward
@@ -3860,7 +3862,12 @@ bool FffGcodeWriter::processSupportInfill(const SliceDataStorage& storage, Layer
                 if ((! wall_toolpaths.empty() || ! support_polygons.empty() || ! support_lines.empty()))
                 {
                     int layer_nr = gcode_layer.getLayerNr();
-                    if (layer_nr > (int)infill_extruder.settings_.get<size_t>("initial_bottom_layers"))
+                    const bool adaptive = Application::getInstance().current_slice_->scene.current_mesh_group->settings.get<bool>("adaptive_layer_height_enabled");
+                    const LayerIndex previous_layer = layer_nr - 1;
+                    const bool previous_layer_was_spiralized
+                        = adaptive ? previous_layer >= 0 && previous_layer < storage.spiralize_wall_is_spiral.size() && storage.spiralize_wall_is_spiral[previous_layer]
+                                   : layer_nr > infill_extruder.settings_.get<LayerIndex>("initial_bottom_layers");
+                    if (previous_layer_was_spiralized)
                     {
                         // bit of subtlety here... support is being used on a spiralized model and to ensure the travel move from the end of the last spiral
                         // to the start of the support does not go through the model we have to tell the slicer what the current location of the nozzle is

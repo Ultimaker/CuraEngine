@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "Settings.h"
 #include "types/Coord_t.h"
 #include "types/LayerIndex.h"
@@ -26,8 +28,9 @@ public:
      *
      * \param settings The per-mesh settings object to get setting values from.
      * \param layer_nr The layer index that these walls are generated for.
+     * \param adaptive_initial_bottom_layer_count Override for the spiralized cap boundary when layer heights are adaptive.
      */
-    WallsComputation(const Settings& settings, const types::LayerIndex layer_nr);
+    WallsComputation(const Settings& settings, const types::LayerIndex layer_nr, const std::optional<size_t> adaptive_initial_bottom_layer_count = std::nullopt);
 
     /*!
      * \brief Generates the walls / inner area for all parts in a layer.
@@ -50,6 +53,7 @@ private:
      * \brief The layer that these walls are generated for.
      */
     const types::LayerIndex layer_nr_;
+    const std::optional<size_t> adaptive_initial_bottom_layer_count_;
 
     /*!
      * Generates the walls / inner area for a single layer part.

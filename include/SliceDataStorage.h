@@ -52,6 +52,7 @@ public:
 
     std::vector<int> spiralize_seam_vertex_indices; //!< the index of the seam vertex for each layer
     std::vector<types::geometry::Shape*> spiralize_wall_outlines; //!< the wall outline polygons for each layer
+    std::vector<bool> spiralize_wall_is_spiral; //!< Whether the recorded wall is above the bottom cap.
 
     //!< Pointer to primer tower handler object (a null pointer indicates that there is no prime tower)
     prime_tower::PrimeTower* prime_tower_{ nullptr };

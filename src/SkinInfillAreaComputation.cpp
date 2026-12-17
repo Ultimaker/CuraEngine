@@ -35,6 +35,89 @@ using namespace utils;
 
 constexpr double min_area_size = 0.4 * 0.4;
 
+namespace
+{
+
+/*!
+ * Walk from \p start in \p direction until the stored layer thicknesses sum to \p required.
+ * The walk includes \p start. A non-positive thickness, or a start outside the stack, needs no layers.
+ */
+size_t layersToReachThickness(const std::vector<SliceLayer>& layers, const LayerIndex start, const int direction, const coord_t required)
+{
+    if (required <= 0 || direction == 0 || layers.empty() || start < 0 || start >= static_cast<LayerIndex>(layers.size()))
+    {
+        return 0;
+    }
+
+    coord_t covered = 0;
+    size_t count = 0;
+    for (LayerIndex index = start; index >= 0 && index < static_cast<LayerIndex>(layers.size()); index += direction)
+    {
+        covered += layers[static_cast<size_t>(index.value)].thickness;
+        ++count;
+        if (covered >= required)
+        {
+            break;
+        }
+    }
+    return count;
+}
+
+bool usesAdaptiveLayerHeights(const Settings& settings)
+{
+    return settings.get<bool>("adaptive_layer_height_enabled");
+}
+
+size_t topSkinLayerCount(const SliceMeshStorage& mesh, const LayerIndex layer_nr, const size_t configured_count)
+{
+    if (configured_count == 0 || ! usesAdaptiveLayerHeights(mesh.settings))
+    {
+        return configured_count;
+    }
+    const coord_t required = mesh.settings.get<coord_t>("top_thickness");
+    if (required <= 0 || layer_nr < 0 || layer_nr >= static_cast<LayerIndex>(mesh.layers.size()))
+    {
+        return 0;
+    }
+
+    // calculateTopSkin probes layer_nr + count, so measure the layers above this one.
+    coord_t covered = 0;
+    for (LayerIndex index = layer_nr + 1; index < static_cast<LayerIndex>(mesh.layers.size()); ++index)
+    {
+        covered += mesh.layers[index].thickness;
+        if (covered >= required)
+        {
+            return static_cast<size_t>((index - layer_nr).value);
+        }
+    }
+    return mesh.layers.size() - static_cast<size_t>(layer_nr.value); // Probe past the top when the upper layers cannot cover the thickness.
+}
+
+size_t bottomSkinLayerCount(const SliceMeshStorage& mesh, const LayerIndex layer_nr, const size_t configured_count)
+{
+    if (configured_count == 0 || ! usesAdaptiveLayerHeights(mesh.settings))
+    {
+        return configured_count;
+    }
+    if (layer_nr <= 0)
+    {
+        return 0;
+    }
+    return layersToReachThickness(mesh.layers, layer_nr - 1, -1, mesh.settings.get<coord_t>("bottom_thickness"));
+}
+
+size_t topCapLayerCount(const SliceMeshStorage& mesh)
+{
+    const size_t configured_count = mesh.settings.get<size_t>("top_layers");
+    if (configured_count == 0 || mesh.layers.empty() || ! usesAdaptiveLayerHeights(mesh.settings))
+    {
+        return configured_count;
+    }
+    return layersToReachThickness(mesh.layers, static_cast<LayerIndex>(mesh.layers.size()) - 1, -1, mesh.settings.get<coord_t>("top_thickness"));
+}
+
+} // namespace
+
 coord_t SkinInfillAreaComputation::getSkinLineWidth(const SliceMeshStorage& mesh, const LayerIndex& layer_nr)
 {
     coord_t skin_line_width = mesh.settings.get<coord_t>("skin_line_width");
@@ -49,9 +132,9 @@ coord_t SkinInfillAreaComputation::getSkinLineWidth(const SliceMeshStorage& mesh
 SkinInfillAreaComputation::SkinInfillAreaComputation(const LayerIndex& layer_nr, SliceMeshStorage& mesh, bool process_infill)
     : layer_nr_(layer_nr)
     , mesh_(mesh)
-    , bottom_layer_count_(mesh.settings.get<size_t>("bottom_layers"))
-    , initial_bottom_layer_count_(mesh.settings.get<size_t>("initial_bottom_layers"))
-    , top_layer_count_(mesh.settings.get<size_t>("top_layers"))
+    , bottom_layer_count_(bottomSkinLayerCount(mesh, layer_nr, mesh.settings.get<size_t>("bottom_layers")))
+    , initial_bottom_layer_count_(mesh.getInitialBottomLayerCount())
+    , top_layer_count_(topSkinLayerCount(mesh, layer_nr, mesh.settings.get<size_t>("top_layers")))
     , skin_line_width_(getSkinLineWidth(mesh, layer_nr))
     , no_small_gaps_heuristic_(mesh.settings.get<bool>("skin_no_small_gaps_heuristic"))
     , process_infill_(process_infill)
@@ -119,7 +202,7 @@ void SkinInfillAreaComputation::generateSkinAndInfillAreas()
 {
     SliceLayer& layer = mesh_.layers[layer_nr_];
 
-    if (! process_infill_ && bottom_layer_count_ == 0 && top_layer_count_ == 0)
+    if (! process_infill_ && top_layer_count_ == 0 && bottom_layer_count_ == 0 && initial_bottom_layer_count_ == 0)
     {
         return;
     }
@@ -189,15 +272,11 @@ void SkinInfillAreaComputation::generateSkinAndInfillAreas(SliceLayerPart& part)
  */
 void SkinInfillAreaComputation::calculateBottomSkin(const SliceLayerPart& part, Shape& downskin)
 {
-    if (bottom_layer_count_ == 0 && initial_bottom_layer_count_ == 0)
+    if (bottom_layer_count_ == 0 || layer_nr_ < LayerIndex(initial_bottom_layer_count_))
     {
-        return; // downskin remains empty
+        return;
     }
-    if (layer_nr_ < LayerIndex(initial_bottom_layer_count_))
-    {
-        return; // don't subtract anything form the downskin
-    }
-    LayerIndex bottom_check_start_layer_idx{ std::max(LayerIndex{ 0 }, LayerIndex{ layer_nr_ - bottom_layer_count_ }) };
+    LayerIndex bottom_check_start_layer_idx{ std::max(LayerIndex{ 0 }, layer_nr_ - bottom_layer_count_) };
     Shape not_air = getOutlineOnLayer(part, bottom_check_start_layer_idx);
     if (! no_small_gaps_heuristic_)
     {
@@ -649,8 +728,8 @@ void SkinInfillAreaComputation::generateGradualInfill(SliceMeshStorage& mesh)
     layer_skip_count = gradual_infill_step_layer_count / n_skip_steps_per_gradual_step;
     const size_t max_infill_steps = mesh.settings.get<size_t>("gradual_infill_steps");
 
-    const LayerIndex mesh_min_layer = mesh.settings.get<size_t>("initial_bottom_layers");
-    const LayerIndex mesh_max_layer = mesh.layers.size() - 1 - mesh.settings.get<size_t>("top_layers");
+    const LayerIndex mesh_min_layer = mesh.getInitialBottomLayerCount();
+    const LayerIndex mesh_max_layer = LayerIndex(mesh.layers.size()) - 1 - topCapLayerCount(mesh);
 
     const Simplify simplifier(mesh.settings.get<ExtruderTrain&>("infill_extruder_nr").settings_);
 
@@ -732,8 +811,8 @@ void SkinInfillAreaComputation::generateGradualInfill(SliceMeshStorage& mesh)
 
 void SkinInfillAreaComputation::combineInfillLayers(SliceMeshStorage& mesh)
 {
-    if (mesh.layers.empty() || mesh.layers.size() - 1 < mesh.settings.get<size_t>("top_layers")
-        || mesh.settings.get<coord_t>("infill_line_distance") == 0) // No infill is even generated.
+    const size_t top_cap = topCapLayerCount(mesh);
+    if (mesh.layers.empty() || mesh.layers.size() - 1 < top_cap || mesh.settings.get<coord_t>("infill_line_distance") == 0) // No infill is even generated.
     {
         return;
     }
@@ -753,10 +832,10 @@ void SkinInfillAreaComputation::combineInfillLayers(SliceMeshStorage& mesh)
     divisible index. Otherwise we get some parts that have infill at divisible
     layers and some at non-divisible layers. Those layers would then miss each
     other. */
-    size_t bottom_most_layers = mesh.settings.get<size_t>("initial_bottom_layers");
+    size_t bottom_most_layers = mesh.getInitialBottomLayerCount();
     LayerIndex min_layer = static_cast<LayerIndex>(bottom_most_layers + amount) - 1;
     min_layer -= min_layer % amount; // Round upwards to the nearest layer divisible by infill_sparse_combine.
-    LayerIndex max_layer = static_cast<LayerIndex>(mesh.layers.size()) - 1 - mesh.settings.get<size_t>("top_layers");
+    LayerIndex max_layer = static_cast<LayerIndex>(mesh.layers.size()) - 1 - top_cap;
     max_layer -= max_layer % amount; // Round downwards to the nearest layer divisible by infill_sparse_combine.
     for (LayerIndex layer_idx = min_layer; layer_idx <= max_layer; layer_idx += amount) // Skip every few layers, but extrude more.
     {
