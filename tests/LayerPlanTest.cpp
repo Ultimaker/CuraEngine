@@ -691,6 +691,7 @@ struct EarlyUnretractParameters
     bool firmware_retract; //!< Whether the firmware handles the retractions.
     Ratio during_travel_ratio; //!< The ratio of the retraction and priming that is performed during the travel move.
     coord_t z_hop; //!< The height of the Z hop during the travel move, in micrometers.
+    bool has_previous_travel; //!< Whether there is another retracted travel move right before the one that is tested.
     std::string expected_gcode; //!< The g-code that should be written from the unretraction up to the extrusion after the travel move.
 };
 
@@ -766,21 +767,31 @@ INSTANTIATE_TEST_SUITE_P(
                                   .firmware_retract = false,
                                   .during_travel_ratio = 0.0_r,
                                   .z_hop = 0,
+                                  .has_previous_travel = false,
                                   .expected_gcode = "G1 F720 E8\nG0 F3360 X201 Y0.00\n;TYPE:WALL-OUTER\nG1 F3000 X201 Y10 E" },
         EarlyUnretractParameters{ .name = "DuringTravel",
                                   .firmware_retract = false,
                                   .during_travel_ratio = 0.5_r,
                                   .z_hop = 0,
+                                  .has_previous_travel = false,
                                   .expected_gcode = "G1 F720 E4.21429\nG0 F3360 X201 Y0.00\n;TYPE:WALL-OUTER\nG1 F3000 X201 Y10 E" },
         EarlyUnretractParameters{ .name = "ZHop",
                                   .firmware_retract = false,
                                   .during_travel_ratio = 0.0_r,
                                   .z_hop = 1000,
+                                  .has_previous_travel = false,
+                                  .expected_gcode = "G1 F720 E8\nG0 F3360 X201 Y0.00\n;TYPE:WALL-OUTER\nG1 F600 Z10\nG1 F3000 X201 Y10 E" },
+        EarlyUnretractParameters{ .name = "ZHopAfterTravel",
+                                  .firmware_retract = false,
+                                  .during_travel_ratio = 0.0_r,
+                                  .z_hop = 1000,
+                                  .has_previous_travel = true,
                                   .expected_gcode = "G1 F720 E8\nG0 F3360 X201 Y0.00\n;TYPE:WALL-OUTER\nG1 F600 Z10\nG1 F3000 X201 Y10 E" },
         EarlyUnretractParameters{ .name = "Firmware",
                                   .firmware_retract = true,
                                   .during_travel_ratio = 0.0_r,
                                   .z_hop = 0,
+                                  .has_previous_travel = false,
                                   .expected_gcode = "G11\nG0 X201 Y0.00\n;TYPE:WALL-OUTER\nG1 F3000 X201 Y10 E" }),
     [](const testing::TestParamInfo<EarlyUnretractParameters>& info)
     {
@@ -792,7 +803,14 @@ INSTANTIATE_TEST_SUITE_P(
  */
 TEST_P(EarlyUnretractTest, NoRetractionAfterUnretract)
 {
-    GCodePath& travel = layer_plan.addTravel_simple(Point2LL(mmToInt(200), 0));
+    if (GetParam().has_previous_travel)
+    {
+        GCodePath& previous_travel = layer_plan.addTravel(Point2LL(mmToInt(100), 0));
+        previous_travel.retract = true;
+        previous_travel.perform_z_hop = GetParam().z_hop > 0;
+    }
+
+    GCodePath& travel = layer_plan.addTravel(Point2LL(mmToInt(200), 0));
     travel.points.emplace_back(mmToInt(201), 0, 0);
     travel.retract = true;
     travel.perform_z_hop = GetParam().z_hop > 0;
