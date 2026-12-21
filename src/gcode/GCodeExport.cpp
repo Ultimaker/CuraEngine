@@ -1321,6 +1321,9 @@ void GCodeExport::writeUnretractionAndPrime()
     {
         extruder_attr_[current_extruder_].retraction_e_amount_current_ = 0.0;
     }
+
+    // Everything has been primed now, so nothing should be left to prime during the next z-hop down.
+    z_hop_prime_leftover_.reset();
 }
 
 bool GCodeExport::writeRetraction(const RetractionConfig& config, bool force, bool extruder_switch, const std::optional<double> retract_distance)
