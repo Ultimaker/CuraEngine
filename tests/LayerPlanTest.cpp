@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include "Application.h"
+#include "InsetOrderOptimizer.h"
 #include "RetractionConfig.h"
 #include "Slice.h"
 #include "SliceDataStorage.h"
@@ -692,6 +693,120 @@ TEST(NozzleTempInsertTest, SortNozzleTempInsterts)
     EXPECT_EQ(nozzle_temp_inserts[3].temperature, 110.);
     EXPECT_EQ(nozzle_temp_inserts[4].temperature, 140.);
     EXPECT_EQ(nozzle_temp_inserts[5].temperature, 130.);
+}
+
+/*!
+ * Parameters for the AlternateWallsTest class.
+ */
+struct AlternateWallsParameters
+{
+    std::string name; //!< The name of the test case.
+    bool alternate_walls; //!< Whether to alternate the direction of the walls.
+    LayerIndex layer_nr; //!< The layer to print the wall on.
+    size_t inset_idx; //!< The inset index of the wall, where 0 is the outer wall.
+    bool is_closed; //!< Whether the wall is a closed loop, or an open line.
+    Point2LL expected_end; //!< Where the nozzle should be after printing the wall and wiping.
+};
+
+/*!
+ * Tests adding walls to a layer plan with alternating wall directions.
+ */
+class AlternateWallsTest : public LayerPlanTest, public testing::WithParamInterface<AlternateWallsParameters>
+{
+public:
+    /*!
+     * Adds the settings that are required to plan walls, and applies the parameters.
+     */
+    void SetUp() override
+    {
+        LayerPlanTest::SetUp();
+
+        settings->add("bridge_wall_coast", "0");
+        settings->add("bridge_wall_max_deviation", "0");
+        settings->add("bridge_wall_min_length", "1");
+        settings->add("group_outer_walls", "false");
+        settings->add("inset_direction", "outside_in");
+        settings->add("material_alternate_walls", GetParam().alternate_walls ? "true" : "false");
+        settings->add("meshfix_maximum_extrusion_area_deviation", "2000");
+        settings->add("meshfix_maximum_resolution", "0.5");
+        settings->add("optimize_wall_printing_order", "true");
+        settings->add("scarf_split_distance", "1");
+        settings->add("small_feature_max_length", "0");
+        settings->add("small_feature_speed_factor", "100");
+        settings->add("wall_0_acceleration", "3000");
+        settings->add("wall_0_deceleration", "3000");
+        settings->add("wall_0_speed_split_distance", "1");
+        settings->add("z_seam_on_vertex", "false");
+    }
+};
+
+INSTANTIATE_TEST_SUITE_P(
+    WallTypes,
+    AlternateWallsTest,
+    testing::Values(
+        AlternateWallsParameters{ .name = "Disabled", .alternate_walls = false, .layer_nr = 101, .inset_idx = 0, .is_closed = true, .expected_end = { 9000, 20000 } },
+        AlternateWallsParameters{ .name = "OuterWallEvenLayer", .alternate_walls = true, .layer_nr = 100, .inset_idx = 0, .is_closed = true, .expected_end = { 9000, 20000 } },
+        AlternateWallsParameters{ .name = "OuterWallOddLayer", .alternate_walls = true, .layer_nr = 101, .inset_idx = 0, .is_closed = true, .expected_end = { 11000, 20000 } },
+        AlternateWallsParameters{ .name = "InnerWallEvenLayer", .alternate_walls = true, .layer_nr = 100, .inset_idx = 1, .is_closed = true, .expected_end = { 11000, 20000 } },
+        AlternateWallsParameters{ .name = "InnerWallOddLayer", .alternate_walls = true, .layer_nr = 101, .inset_idx = 1, .is_closed = true, .expected_end = { 9000, 20000 } },
+        AlternateWallsParameters{ .name = "OpenLineEvenLayer", .alternate_walls = true, .layer_nr = 100, .inset_idx = 0, .is_closed = false, .expected_end = { 0, 0 } },
+        AlternateWallsParameters{ .name = "OpenLineOddLayer", .alternate_walls = true, .layer_nr = 101, .inset_idx = 0, .is_closed = false, .expected_end = { 0, 20000 } }),
+    [](const testing::TestParamInfo<AlternateWallsParameters>& info)
+    {
+        return info.param.name;
+    });
+
+/*!
+ * Tests that a closed wall starts and ends at the seam, whatever its direction, and that an open line starts at one of its ends.
+ */
+TEST_P(AlternateWallsTest, StartPosition)
+{
+    LayerPlan plan(*storage, GetParam().layer_nr, 10000, 100, 0, fan_speed_layer_time_settings, 20, 10, 5000);
+    plan.addTravel_simple(Point2LL(10000, 30000)); // Start near the seam, since inner walls start at the closest point.
+
+    constexpr coord_t line_width = 400;
+    constexpr bool is_odd = false;
+    ExtrusionLine wall(GetParam().inset_idx, is_odd, GetParam().is_closed);
+    for (const Point2LL& corner : { Point2LL(0, 0), Point2LL(20000, 0), Point2LL(20000, 20000), Point2LL(0, 20000) })
+    {
+        wall.junctions_.emplace_back(corner, line_width, GetParam().inset_idx);
+    }
+    const std::vector<VariableWidthLines> walls{ { wall } };
+
+    const GCodePathConfig wall_config{
+        .type = PrintFeatureType::OuterWall,
+        .line_width = line_width,
+        .layer_thickness = mmToInt(0.1),
+        .flow = 1.0_r,
+        .speed_derivatives = SpeedDerivatives{ Velocity{ 50.0 }, Acceleration{ 1000.0 }, Velocity{ 10.0 } },
+    };
+    constexpr coord_t wipe_distance = 1000;
+    constexpr size_t extruder_nr = 0;
+    const ZSeamConfig seam_config(EZSeamType::UserSpecified, Point2LL(10000, 100000));
+    const Point2LL model_center(10000, 10000);
+    InsetOrderOptimizer optimizer(
+        *storage,
+        plan,
+        *settings,
+        extruder_nr,
+        wall_config,
+        wall_config,
+        wall_config,
+        wall_config,
+        wall_config,
+        wall_config,
+        wall_config,
+        wall_config,
+        wipe_distance,
+        wipe_distance,
+        extruder_nr,
+        extruder_nr,
+        seam_config,
+        walls,
+        model_center);
+    optimizer.addToLayer();
+
+    EXPECT_EQ(plan.getLastPlannedPositionOrStartingPosition(), GetParam().expected_end);
 }
 
 } // namespace curaengine

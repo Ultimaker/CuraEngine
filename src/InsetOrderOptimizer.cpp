@@ -199,7 +199,8 @@ bool InsetOrderOptimizer::addToLayer(const RetractBeforeOuterWall retract_before
         const bool revert_inset = alternate_walls && (path.vertices_->inset_idx_ % 2 != 0);
         const bool revert_layer = alternate_walls && (layer_nr_ % 2 != 0);
         const bool backwards = path.backwards_ != (revert_inset != revert_layer);
-        const size_t start_index = (backwards != path.backwards_) ? path.vertices_->size() - (path.start_vertex_ + 1) : path.start_vertex_;
+        // When reversed, open lines start at their other end. Closed walls start at the same vertex, so that the seam stays in place.
+        const size_t start_index = (! path.is_closed_ && backwards != path.backwards_) ? path.vertices_->size() - (path.start_vertex_ + 1) : path.start_vertex_;
         const bool linked_path = ! path.is_closed_;
 
         gcode_layer_.setIsInside(true); // Going to print walls, which are always inside.
