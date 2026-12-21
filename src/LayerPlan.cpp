@@ -4091,6 +4091,10 @@ void LayerPlan::writeGCode(GCodeExport& gcode)
                 {
                     // We need to unretract before the last travel move of the path if the next path is an outer wall.
                     gcode.writeUnretractionAndPrime();
+
+                    // Nothing is left to be primed now, so make sure that the last move doesn't restore the retraction.
+                    travel_retraction_state = TravelRetractionState::None;
+                    priming_amounts.reset();
                 }
                 if (! path.points.empty())
                 {

@@ -5,12 +5,15 @@
 
 #include <algorithm>
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include "Application.h"
 #include "RetractionConfig.h"
 #include "Slice.h"
 #include "SliceDataStorage.h"
+#include "arcus/MockCommunication.h"
+#include "gcode/GCodeExport.h"
 #include "routing/Comb.h"
 #include "routing/NozzleTempInsert.h"
 #include "types/Coord_t.h"
@@ -18,6 +21,7 @@
 // NOLINTBEGIN(*-magic-numbers)
 namespace curaengine
 {
+using namespace gcode;
 using namespace types::geometry;
 using namespace routing;
 using namespace types;
@@ -676,6 +680,151 @@ TEST_F(OverhangSpeedTest, SpeedFactorSplitAtOverhangBoundary)
 
     EXPECT_TRUE(found_full_speed)    << "Segment inside supported region should have full speed";
     EXPECT_TRUE(found_reduced_speed) << "Segment crossing into overhang should have reduced speed";
+}
+
+/*!
+ * Parameters for the EarlyUnretractTest class.
+ */
+struct EarlyUnretractParameters
+{
+    std::string name; //!< The name of the test case.
+    bool firmware_retract; //!< Whether the firmware handles the retractions.
+    Ratio during_travel_ratio; //!< The ratio of the retraction and priming that is performed during the travel move.
+    coord_t z_hop; //!< The height of the Z hop during the travel move, in micrometers.
+    std::string expected_gcode; //!< The g-code that should be written from the unretraction up to the extrusion after the travel move.
+};
+
+/*!
+ * Tests writing a travel move that is unretracted before its last segment.
+ */
+class EarlyUnretractTest : public LayerPlanTest, public testing::WithParamInterface<EarlyUnretractParameters>
+{
+public:
+    /*!
+     * Adds the settings that are required to write g-code, and applies the parameters.
+     */
+    void SetUp() override
+    {
+        LayerPlanTest::SetUp();
+
+        settings->add("acceleration_enabled", "false");
+        settings->add("acceleration_travel_enabled", "false");
+        settings->add("build_volume_fan_nr", "0");
+        settings->add("coasting_enable", "false");
+        settings->add("cool_lift_head", "false");
+        settings->add("flow_rate_extrusion_offset_factor", "0");
+        settings->add("flow_rate_max_extrusion_offset", "0");
+        settings->add("jerk_enabled", "false");
+        settings->add("jerk_travel_enabled", "false");
+        settings->add("machine_always_write_active_tool", "false");
+        settings->add("machine_extruder_cooling_fan_number", "0");
+        settings->add("machine_firmware_retract", GetParam().firmware_retract ? "true" : "false");
+        settings->add("machine_gcode_flavor", "Marlin");
+        settings->add("machine_heated_bed", "false");
+        settings->add("machine_name", "Your favourite 3D printer");
+        settings->add("machine_use_extruder_offset_to_offset_coords", "false");
+        settings->add("material_bed_temp_prepend", "true");
+        settings->add("material_diameter", "1.75");
+        settings->add("ppr_enable", "false");
+        settings->add("relative_extrusion", "true");
+        settings->add("retract_at_layer_change", "false");
+        settings->add("speed_z_hop", "10");
+        for (const std::string axis : { "x", "y", "z", "e" })
+        {
+            settings->add("machine_max_feedrate_" + axis, "300");
+            settings->add("machine_max_acceleration_" + axis, "3000");
+        }
+        settings->add("machine_acceleration", "3000");
+        settings->add("machine_max_jerk_e", "5");
+        settings->add("machine_max_jerk_xy", "20");
+        settings->add("machine_max_jerk_z", "0.4");
+        settings->add("machine_minimum_feedrate", "0");
+        Settings& scene_settings = Application::getInstance().current_slice_->scene.settings;
+        scene_settings.add("cool_during_extruder_switch", "unchanged");
+        scene_settings.add("machine_scale_fan_speed_zero_to_one", "false");
+
+        RetractionConfig& retraction_config = storage->retraction_wipe_config_per_extruder[0].retraction_config;
+        retraction_config.prime_volume = 0.0;
+        retraction_config.retract_during_travel = GetParam().during_travel_ratio;
+        retraction_config.prime_during_travel = GetParam().during_travel_ratio;
+        retraction_config.keep_retracting_during_travel = false;
+        retraction_config.zHop = GetParam().z_hop;
+    }
+
+    void TearDown() override
+    {
+        Application::getInstance().communication_ = nullptr;
+        LayerPlanTest::TearDown();
+    }
+};
+
+INSTANTIATE_TEST_SUITE_P(
+    RetractionTypes,
+    EarlyUnretractTest,
+    testing::Values(
+        EarlyUnretractParameters{ .name = "Stationary",
+                                  .firmware_retract = false,
+                                  .during_travel_ratio = 0.0_r,
+                                  .z_hop = 0,
+                                  .expected_gcode = "G1 F720 E8\nG0 F3360 X201 Y0.00\n;TYPE:WALL-OUTER\nG1 F3000 X201 Y10 E" },
+        EarlyUnretractParameters{ .name = "DuringTravel",
+                                  .firmware_retract = false,
+                                  .during_travel_ratio = 0.5_r,
+                                  .z_hop = 0,
+                                  .expected_gcode = "G1 F720 E4.21429\nG0 F3360 X201 Y0.00\n;TYPE:WALL-OUTER\nG1 F3000 X201 Y10 E" },
+        EarlyUnretractParameters{ .name = "ZHop",
+                                  .firmware_retract = false,
+                                  .during_travel_ratio = 0.0_r,
+                                  .z_hop = 1000,
+                                  .expected_gcode = "G1 F720 E8\nG0 F3360 X201 Y0.00\n;TYPE:WALL-OUTER\nG1 F600 Z10\nG1 F3000 X201 Y10 E" },
+        EarlyUnretractParameters{ .name = "Firmware",
+                                  .firmware_retract = true,
+                                  .during_travel_ratio = 0.0_r,
+                                  .z_hop = 0,
+                                  .expected_gcode = "G11\nG0 X201 Y0.00\n;TYPE:WALL-OUTER\nG1 F3000 X201 Y10 E" }),
+    [](const testing::TestParamInfo<EarlyUnretractParameters>& info)
+    {
+        return info.param.name;
+    });
+
+/*!
+ * Tests that the filament is not retracted again after it has been unretracted before the last segment of a travel move.
+ */
+TEST_P(EarlyUnretractTest, NoRetractionAfterUnretract)
+{
+    GCodePath& travel = layer_plan.addTravel_simple(Point2LL(mmToInt(200), 0));
+    travel.points.emplace_back(mmToInt(201), 0, 0);
+    travel.retract = true;
+    travel.perform_z_hop = GetParam().z_hop > 0;
+    travel.unretract_before_last_travel_move = true;
+
+    const GCodePathConfig wall_config{
+        .type = PrintFeatureType::OuterWall,
+        .line_width = mmToInt(0.4),
+        .layer_thickness = mmToInt(0.1),
+        .flow = 1.0_r,
+        .speed_derivatives = SpeedDerivatives{ Velocity{ 50.0 }, Acceleration{ 1000.0 }, Velocity{ 10.0 } },
+    };
+    layer_plan.addExtrusionMove(Point3LL(mmToInt(201), mmToInt(10), 0), wall_config, SpaceFillType::Lines);
+
+    std::string written_gcode;
+    const auto communication = std::make_shared<testing::NiceMock<MockCommunication>>();
+    ON_CALL(*communication, sendGCodePart)
+        .WillByDefault(
+            [&written_gcode](const std::string& gcode_part)
+            {
+                written_gcode += gcode_part;
+            });
+    Application::getInstance().communication_ = communication;
+    Application::getInstance().startThreadPool();
+
+    GCodeExport gcode;
+    constexpr size_t start_extruder = 0;
+    gcode.preSetup(start_extruder);
+    layer_plan.writeGCode(gcode);
+    gcode.sendFinalGCode();
+
+    EXPECT_THAT(written_gcode, testing::HasSubstr(GetParam().expected_gcode));
 }
 
 TEST(NozzleTempInsertTest, SortNozzleTempInsterts)
