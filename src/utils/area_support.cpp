@@ -1383,7 +1383,7 @@ void generateSupportAreasForMesh(
             // handle straight walls
             handleWallStruts(infill_settings, layer_this);
             // handle towers
-            handleTowers(infill_settings, xy_disallowed_per_layer[layer_idx], layer_this, tower_roofs, mesh.overhang_points, layer_idx, layer_count);
+            handleTowers(infill_settings, xy_disallowed_per_layer[layer_idx], half_min_feature_width, layer_this, tower_roofs, mesh.overhang_points, layer_idx, layer_count);
         }
 
         if (layer_idx + 1 < layer_count)
@@ -1757,6 +1757,7 @@ void detectOverhangPoints(const SliceDataStorage& storage, SliceMeshStorage& mes
 void handleTowers(
     const Settings& settings,
     const Shape& xy_disallowed_area,
+    const coord_t half_min_feature_width,
     Shape& supportLayer_this,
     std::vector<Shape>& tower_roofs,
     std::vector<std::vector<Shape>>& overhang_points,
@@ -1823,6 +1824,15 @@ void handleTowers(
 
         if (tower_roof.area() < tower_diameter * tower_diameter)
         {
+            // Stop a printable roof from growing across a gap left by X/Y clearance.
+            // Tiny overhang points still need room to grow to a printable width.
+            if (! xy_disallowed_area.empty() && tower_roof.difference(xy_disallowed_area).offset(-half_min_feature_width).empty()
+                && ! tower_roof.offset(-half_min_feature_width).empty())
+            {
+                tower_roof.clear();
+                continue;
+            }
+
             Shape model_outline = xy_disallowed_area;
 
             // Rather than offsetting the tower with tower_roof_expansion_distance we do this step wise to achieve two things
