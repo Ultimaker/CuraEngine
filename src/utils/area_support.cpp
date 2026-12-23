@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <range/v3/algorithm/all_of.hpp>
+#include <range/v3/algorithm/any_of.hpp>
 #include <range/v3/view/concat.hpp>
 #include <range/v3/view/drop.hpp>
 #include <range/v3/view/drop_last.hpp>
@@ -45,6 +46,7 @@
 #include "types/Ratio.h"
 #include "types/SupportDistPriority.h"
 #include "types/ThreadPool.h"
+#include "types/geometry/AABB.h"
 #include "types/geometry/ClosedLinesSet.h"
 #include "types/geometry/Simplify.h"
 #include "utils/linear_alg_2d.h"
@@ -1415,9 +1417,7 @@ void generateSupportAreasForMesh(
                 constexpr size_t tower_top_layer_count = 6; // number of layers after which to conclude that a tiny support area needs a tower
                 if (layer_idx < layer_count - tower_top_layer_count && layer_idx >= tower_top_layer_count + bottom_empty_layer_count)
                 {
-                    Shape tiny_tower_here;
-                    tiny_tower_here.push_back(polygon_part);
-                    tower_roofs.emplace_back(tiny_tower_here);
+                    addTower(polygon_part, tower_roofs);
                 }
             }
         }
@@ -1856,6 +1856,21 @@ void handleTowers(
         {
             tower_roof.clear();
         }
+    }
+}
+
+void addTower(const Shape& small_area, std::vector<Shape>& tower_roofs)
+{
+    const AABB small_area_box(small_area);
+    const bool has_tower = ranges::any_of(
+        tower_roofs,
+        [&small_area, &small_area_box](const Shape& tower_roof)
+        {
+            return small_area_box.hit(AABB(tower_roof)) && ! tower_roof.intersection(small_area).empty();
+        });
+    if (! has_tower)
+    {
+        tower_roofs.push_back(small_area);
     }
 }
 

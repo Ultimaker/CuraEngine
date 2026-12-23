@@ -312,6 +312,16 @@ void handleTowers(
     size_t layer_count);
 
 /*!
+ * \brief Starts a tower below a small support area, unless a tower already supports it.
+ *
+ * A tower is finished once it reaches its full diameter. If the model leaves no room for that, both the tower and the support area stay small. Without the check, every layer
+ * would then add another tower in the same place.
+ * \param small_area The support area that needs a tower.
+ * \param[in,out] tower_roofs The towers that didn't reach their full diameter yet.
+ */
+void addTower(const types::geometry::Shape& small_area, std::vector<types::geometry::Shape>& tower_roofs);
+
+/*!
  * \brief Adds struts (towers against a wall) to the current layer.
  * \param settings The settings to use to create the wall struts.
  * \param supportLayer_this The areas of the layer for which to handle the
