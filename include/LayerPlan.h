@@ -75,6 +75,7 @@ class LayerPlan : public types::NoCopy
     friend class DISABLED_FffGcodeWriterTest_SurfaceGetsExtraInfillLinesUnderIt_Test;
     friend class AntiOozeAmountsTest;
     FRIEND_TEST(AntiOozeAmountsTest, ComputeAntiOozeAmounts);
+    FRIEND_TEST(LayerPlanTest, ClosedThinWallPrintsClockwiseFromTheSeam);
     FRIEND_TEST(OverhangSpeedTest, SpeedFactorAppliedWhenMasksSet);
     FRIEND_TEST(OverhangSpeedTest, SpeedFactorSplitAtOverhangBoundary);
 #endif
