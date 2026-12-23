@@ -3,6 +3,8 @@
 
 #include "types/geometry/MendedShape.h"
 
+#include <algorithm>
+
 #include "types/AngleRadians.h"
 #include "types/actions/smooth_fn.h"
 #include "types/geometry/Simplify.h"
@@ -32,14 +34,16 @@ const Shape& MendedShape::getShape() const
             // keeping enough information to not degrade the print quality;
             // These features can't be printed anyhow. See PR CuraEngine#1811 for some screenshots
             const coord_t allowed_distance = settings_->get<coord_t>("meshfix_maximum_deviation");
-            const coord_t open_close_distance
+            const coord_t open_distance
                 = settings_->get<bool>("fill_outline_gaps") ? settings_->get<coord_t>("min_feature_size") / 2 - 5 : settings_->get<coord_t>("min_wall_line_width") / 2 - 5;
             const coord_t epsilon_offset = (allowed_distance / 2) - 1;
+            // A gap doesn't need to fit a line, so only close the gaps that are within the allowed deviation.
+            const coord_t close_distance = std::min(open_distance, epsilon_offset);
             const double small_area_length = settings_->get<double>("wall_line_width_0") / 2.0;
 
             // Simplify outline for boost::voronoi consumption. Absolutely no self intersections or near-self intersections allowed:
             // TODO: Open question: Does this indeed fix all (or all-but-one-in-a-million) cases for manifold but otherwise possibly complex polygons?
-            mended_shape = shape_->offset(-open_close_distance).offset(open_close_distance * 2).offset(-open_close_distance);
+            mended_shape = shape_->offset(-open_distance).offset(open_distance + close_distance).offset(-close_distance);
             mended_shape.removeSmallAreas(small_area_length * small_area_length, false);
             mended_shape = Simplify(*settings_).polygon(mended_shape);
             if (settings_->get<bool>("meshfix_fluid_motion_enabled") && section_type_ != SectionType::Support)

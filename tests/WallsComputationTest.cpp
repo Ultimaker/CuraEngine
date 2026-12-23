@@ -151,6 +151,45 @@ TEST_F(WallsComputationTest, GenerateWallsZeroWalls)
 }
 
 /*!
+ * Tests that a gap stays open if it is narrower than the thinnest line or feature that can be printed.
+ */
+TEST_F(WallsComputationTest, GenerateWallsNarrowGap)
+{
+    settings.add("min_feature_size", "0.3");
+
+    // The 20x20mm square with a gap of 0.2mm wide, from the bottom to the centre.
+    Shape square_with_gap;
+    square_with_gap.emplace_back();
+    square_with_gap.back().emplace_back(0, 0);
+    square_with_gap.back().emplace_back(9900, 0);
+    square_with_gap.back().emplace_back(9900, 10000);
+    square_with_gap.back().emplace_back(10100, 10000);
+    square_with_gap.back().emplace_back(10100, 0);
+    square_with_gap.back().emplace_back(20000, 0);
+    square_with_gap.back().emplace_back(20000, 20000);
+    square_with_gap.back().emplace_back(0, 20000);
+
+    for (const char* print_thin_walls : { "false", "true" })
+    {
+        settings.add("fill_outline_gaps", print_thin_walls);
+        SliceLayer layer;
+        layer.parts.emplace_back();
+        SliceLayerPart& part = layer.parts.back();
+        part.outline.push_back(square_with_gap);
+
+        // Run the test.
+        walls_computation.generateWalls(&layer, SectionType::Wall);
+
+        // Verify that the outer wall goes around the gap.
+        ASSERT_FALSE(part.wall_toolpaths.empty()) << "There must be some walls.";
+        ASSERT_EQ(part.wall_toolpaths.front().size(), 1) << "The part has a single outline, so it has one outer wall.";
+        const Polygon outer_wall = part.wall_toolpaths.front().front().toPolygon();
+        EXPECT_TRUE(outer_wall.inside(Point2LL(5000, 5000))) << "The outer wall goes around the material. Print Thin Walls: " << print_thin_walls;
+        EXPECT_FALSE(outer_wall.inside(Point2LL(10000, 5000))) << "The gap must not be filled. Print Thin Walls: " << print_thin_walls;
+    }
+}
+
+/*!
  * Tests if the inner area is properly set.
  */
 TEST_F(WallsComputationTest, WallToolPathsGetWeakOrder)
