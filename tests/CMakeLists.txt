@@ -32,6 +32,7 @@ set(TESTS_SRC_UTILS
         AABB3DTest
         CoordTTest
         IntPointTest
+        LayerPositionsTest
         LinearAlg2DTest
         MathTest
         MinimumSpanningTreeTest
@@ -42,6 +43,7 @@ set(TESTS_SRC_UTILS
         SmoothTest
         SparseGridTest
         StringTest
+        SupportZDistanceTest
         UnionFindTest
 )
 

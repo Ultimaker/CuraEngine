@@ -36,6 +36,7 @@ std::vector<RetractionAndWipeConfig> SliceDataStorage::initializeRetractionAndWi
 
 SliceDataStorage::SliceDataStorage()
     : print_layer_count(0)
+    , layer_positions(Application::getInstance().current_slice_->scene.current_mesh_group->settings.get<coord_t>("layer_height"))
     , retraction_wipe_config_per_extruder(initializeRetractionAndWipeConfigs())
     , max_print_height_second_to_last_extruder(-1)
 {

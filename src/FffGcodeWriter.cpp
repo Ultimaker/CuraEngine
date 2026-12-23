@@ -2760,8 +2760,7 @@ OverrideAreas FffGcodeWriter::makeLayerMasks(
     if (mesh_group_settings.get<bool>("support_enable") || mesh_group->has_painted_support)
     {
         const coord_t z_distance_top = mesh.settings.get<coord_t>("support_top_distance");
-        const size_t z_distance_top_layers = (z_distance_top / layer_height) + 1;
-        const int support_layer_nr = gcode_layer.getLayerNr() - z_distance_top_layers;
+        const int support_layer_nr = storage.layer_positions.getSupportLayer(gcode_layer.getLayerNr(), z_distance_top);
 
         if (support_layer_nr > 0)
         {
@@ -3197,10 +3196,8 @@ void FffGcodeWriter::processTopBottom(
 
     if (support_enable || mesh_group->has_painted_support)
     {
-        const coord_t layer_height = mesh_config.inset0_config.getLayerThickness();
         const coord_t z_distance_top = mesh.settings.get<coord_t>("support_top_distance");
-        const size_t z_distance_top_layers = (z_distance_top / layer_height) + 1;
-        support_layer_nr = layer_nr - z_distance_top_layers;
+        support_layer_nr = storage.layer_positions.getSupportLayer(layer_nr, z_distance_top);
     }
 
     // helper function that detects skin regions that have no support and modifies their print settings (config, line angle, density, etc.)

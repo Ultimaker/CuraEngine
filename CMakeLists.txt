@@ -175,6 +175,7 @@ set(engine_SRCS # Except main.cpp.
 
         src/types/AdaptiveLayer.cpp
         src/types/AdaptiveLayerHeights.cpp
+        src/types/LayerPositions.cpp
         src/types/MeshPathConfigs.cpp
         src/types/PathConfigStorage.cpp
         src/types/SettingContainersEnvironmentAdapter.cpp
