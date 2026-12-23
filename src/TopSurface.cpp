@@ -27,14 +27,6 @@ TopSurface::TopSurface()
 
 void TopSurface::setAreasFromMeshAndLayerNumber(SliceMeshStorage& mesh, size_t layer_number)
 {
-    areas.clear();
-
-    // With zero top layers there is no top skin to iron; skip exposed-outline ironing (except spiralize mode below).
-    if (mesh.settings.get<size_t>("top_layers") == 0 && ! mesh.settings.get<bool>("magic_spiralize"))
-    {
-        return;
-    }
-
     // The top surface is all parts of the mesh where there's no mesh above it, so find the layer above it first.
     Shape mesh_above;
     if (layer_number < mesh.layers.size() - 1)

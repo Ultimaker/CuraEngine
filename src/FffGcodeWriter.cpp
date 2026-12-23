@@ -3563,7 +3563,9 @@ bool FffGcodeWriter::processIroning(
     bool added_something = false;
     const bool ironing_enabled = mesh.settings.get<bool>("ironing_enabled");
     const bool ironing_only_highest_layer = mesh.settings.get<bool>("ironing_only_highest_layer");
-    if (ironing_enabled && (! ironing_only_highest_layer || mesh.layer_nr_max_filled_layer == gcode_layer.getLayerNr()))
+    // Without top layers there is no top skin to iron. When spiralizing, the topmost bottom layer is ironed instead.
+    const bool has_surface_to_iron = mesh.settings.get<size_t>("top_layers") > 0 || mesh.settings.get<bool>("magic_spiralize");
+    if (ironing_enabled && has_surface_to_iron && (! ironing_only_highest_layer || mesh.layer_nr_max_filled_layer == gcode_layer.getLayerNr()))
     {
         // Since we are ironing after all the parts are completed, it believes that it is outside.
         // But the truth is that we are inside a part, so we need to change it before we do the ironing
