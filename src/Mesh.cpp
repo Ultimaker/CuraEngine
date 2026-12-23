@@ -16,7 +16,12 @@ using namespace types::geometry;
 using namespace types;
 using namespace utils;
 
-const int vertex_meld_distance = mmToInt(0.03);
+/*!
+ * Vertices within this distance of each other are considered to be the same vertex.
+ * This must stay smaller than the gaps in a model, otherwise the two sides of a narrow gap get connected.
+ */
+constexpr coord_t vertex_meld_distance = epsilon;
+
 /*!
  * returns a hash for the location, but first divides by the vertex_meld_distance,
  * so that any point within a box of vertex_meld_distance by vertex_meld_distance would get mapped to the same hash.
