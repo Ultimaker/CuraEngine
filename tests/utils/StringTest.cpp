@@ -46,6 +46,16 @@ INSTANTIATE_TEST_SUITE_P(
     testing::Values(-10000, -1000, -100, -10, -1, 0, 1, 10, 100, 1000, 10000, 123456789, std::numeric_limits<int32_t>::max() / 1001)); // For max integer test, divide by 1000 since mmToInt multiplies by 1000 which would cause an overflow.
 
 /*
+ * Tests whether zero is written like other whole numbers, without decimals.
+ */
+TEST(WriteInt2mmZeroTest, WriteZeroWithoutDecimals)
+{
+    std::ostringstream ss;
+    writeInt2mm(0, ss);
+    EXPECT_EQ(ss.str(), "0");
+}
+
+/*
  * Fixture to allow parameterized tests for writeDoubleToStream.
  */
 class WriteDoubleToStreamTest : public testing::TestWithParam<double>
