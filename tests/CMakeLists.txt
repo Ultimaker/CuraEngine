@@ -35,6 +35,7 @@ set(TESTS_SRC_UTILS
         LinearAlg2DTest
         MathTest
         MinimumSpanningTreeTest
+        OverhangAngleTest
         PolygonConnectorTest
         PolygonTest
         PolygonUtilsTest

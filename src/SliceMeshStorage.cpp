@@ -181,6 +181,15 @@ bool SliceMeshStorage::isModelMesh() const
     return is_model_mesh_;
 }
 
+coord_t SliceMeshStorage::getLayerHeight(const LayerIndex& layer_idx) const
+{
+    if (layer_idx > 0 && layer_idx < static_cast<LayerIndex>(layers.size()) && settings.get<bool>("adaptive_layer_height_enabled"))
+    {
+        return layers[layer_idx].thickness;
+    }
+    return settings.get<coord_t>("layer_height");
+}
+
 Point2LL SliceMeshStorage::getZSeamHint() const
 {
     Point2LL pos(settings.get<coord_t>("z_seam_x"), settings.get<coord_t>("z_seam_y"));
