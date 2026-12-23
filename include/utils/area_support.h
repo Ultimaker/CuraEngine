@@ -338,6 +338,33 @@ void cleanup(SliceDataStorage& storage);
  *
  */
 types::geometry::Shape generateVaryingXYDisallowedArea(const SliceMeshStorage& storage, const types::LayerIndex layer_idx);
+
+/*!
+ * \brief Generate the area around a model that support should stay out of when
+ * the Z distance overrides the X/Y distance.
+ *
+ * \param mesh The model to keep distance from.
+ * \param layer_idx The layer to generate the area for.
+ * \param xy_distance_overhang The minimum X/Y distance to keep from the model.
+ * \return The area where no support may be placed.
+ */
+types::geometry::Shape generateXYDisallowedArea(const SliceMeshStorage& mesh, const types::LayerIndex layer_idx, const types::coord_t xy_distance_overhang);
+
+/*!
+ * \brief Generate the area around all the models that support meshes should
+ * stay out of when the Z distance overrides the X/Y distance.
+ *
+ * \param storage Where to get the models from.
+ * \param layer_idx The layer to generate the area for.
+ * \param xy_distance The regular X/Y distance to keep from the models.
+ * \param xy_distance_overhang The minimum X/Y distance to keep from the models.
+ * \return The area where no support may be placed.
+ */
+types::geometry::Shape generateXYDisallowedAreaForSupportMeshes(
+    const SliceDataStorage& storage,
+    const types::LayerIndex layer_idx,
+    const types::coord_t xy_distance,
+    const types::coord_t xy_distance_overhang);
 } // namespace utils::area_support
 
 
