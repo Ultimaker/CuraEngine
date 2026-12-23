@@ -96,9 +96,20 @@ public:
     bool isModelMesh() const;
 
     /*!
+     * Gets the height of a layer, to calculate with vertical distances. With adaptive layers, that is the actual height of the layer.
+     * Otherwise it is the nominal layer height, also for the initial layer and for layers outside of the model.
+     */
+    types::coord_t getLayerHeight(const types::LayerIndex& layer_idx) const;
+
+    /*!
      * \return the mesh's user specified z seam hint
      */
     types::geometry::Point2LL getZSeamHint() const;
+
+    /*!
+     * Gets the layer that is at a height above another layer, rounded to whole layers. This is at least one layer higher.
+     */
+    types::LayerIndex getLayerAbove(const types::LayerIndex& layer_idx, const types::coord_t height) const;
 };
 
 } // namespace curaengine
