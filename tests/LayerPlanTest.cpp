@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include "Application.h"
+#include "InsetOrderOptimizer.h"
 #include "RetractionConfig.h"
 #include "Slice.h"
 #include "SliceDataStorage.h"
@@ -238,6 +239,60 @@ public:
         delete storage;
     }
 };
+
+TEST_F(LayerPlanTest, ClosedThinWallPrintsClockwiseFromTheSeam)
+{
+    settings->add("optimize_wall_printing_order", "true");
+    settings->add("inset_direction", "inside_out");
+    settings->add("group_outer_walls", "false");
+    settings->add("z_seam_on_vertex", "true");
+    settings->add("material_alternate_walls", "false");
+    settings->add("bridge_wall_coast", "0");
+    settings->add("bridge_wall_min_length", "5");
+    settings->add("bridge_wall_max_deviation", "0.1");
+    settings->add("small_feature_max_length", "0");
+    settings->add("small_feature_speed_factor", "100");
+    settings->add("meshfix_maximum_extrusion_area_deviation", "1");
+    settings->add("meshfix_maximum_resolution", "0.1");
+    settings->add("scarf_split_distance", "1");
+    settings->add("wall_0_speed_split_distance", "1");
+    settings->add("wall_0_acceleration", "500");
+    settings->add("wall_0_deceleration", "500");
+
+    const GCodePathConfig config{
+        .type = PrintFeatureType::OuterWall,
+        .line_width = 400,
+        .layer_thickness = 100,
+        .flow = 1.0_r,
+        .speed_derivatives = SpeedDerivatives{ Velocity{ 50.0 }, Acceleration{ 500.0 }, Velocity{ 10.0 } },
+    };
+    const Point2LL seam(1000, 1000);
+    const Point2LL clockwise_next(1000, 11000);
+    const ZSeamConfig seam_config(EZSeamType::UserSpecified, seam);
+    std::vector<VariableWidthLines> walls(1);
+    auto& wall = walls.front().emplace_back(0, true, true);
+    for (const Point2LL& point : { clockwise_next, seam, Point2LL(11000, 1000), Point2LL(11000, 11000), clockwise_next })
+    {
+        wall.junctions_.emplace_back(point, config.line_width, 0);
+    }
+
+    // The same single-bead loop can be stitched in either direction.
+    for (const bool reverse : { false, true })
+    {
+        SCOPED_TRACE(reverse);
+        if (reverse)
+        {
+            std::reverse(wall.begin(), wall.end());
+        }
+        InsetOrderOptimizer optimizer(*storage, layer_plan, *settings, 0, config, config, config, config, config, config, config, config, 0, 0, 0, 0, seam_config, walls, {});
+        ASSERT_TRUE(optimizer.addToLayer());
+        const auto& path = layer_plan.extruder_plans_.back().paths_.back();
+        ASSERT_FALSE(path.isTravelPath());
+        ASSERT_FALSE(path.points.empty());
+        EXPECT_EQ(path.points.front().toPoint2LL(), clockwise_next);
+        EXPECT_EQ(path.points.back().toPoint2LL(), seam);
+    }
+}
 
 // Test all combinations of these settings in parameterised tests.
 std::vector<std::string> retraction_enable = { "false", "true" };
