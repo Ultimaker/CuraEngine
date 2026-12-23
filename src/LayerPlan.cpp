@@ -41,6 +41,7 @@
 #include "routing/Comb.h"
 #include "routing/CombPaths.h"
 #include "types/CombingMode.h"
+#include "types/ESurfaceMode.h"
 #include "types/Ratio.h"
 #include "types/SectionType.h"
 #include "types/geometry/ClosedLinesSet.h"
@@ -2507,7 +2508,10 @@ void LayerPlan::addLinesByOptimizer(
         // simplify boundary to cut down processing time
         boundary = Simplify(mmToInt(0.1), mmToInt(0.1), 0).polygon(boundary);
     }
-    constexpr bool detect_loops = true;
+    // Surface walls already have their closed contours printed separately. Keep even small gaps open.
+    const bool surface_wall
+        = config.type == PrintFeatureType::OuterWall && current_mesh_ && current_mesh_->settings.get<ESurfaceMode>("magic_mesh_surface_mode") == ESurfaceMode::Surface;
+    const bool detect_loops = ! surface_wall;
     PathOrderOptimizer<const Polyline*> order_optimizer(
         near_start_location.value_or(getLastPlannedPositionOrStartingPosition()),
         ZSeamConfig(),

@@ -36,7 +36,16 @@ using namespace utils;
 
 void createLayerWithParts(const Settings& settings, SliceLayer& storageLayer, SlicerLayer* layer)
 {
-    OpenPolylineStitcher::stitch(layer->open_polylines_, storageLayer.open_polylines, layer->polygons_, settings.get<coord_t>("wall_line_width_0"));
+    const bool surface_only = settings.get<ESurfaceMode>("magic_mesh_surface_mode") == ESurfaceMode::Surface;
+    if (surface_only)
+    {
+        // Both the search and snap distances can close a gap in the surface.
+        OpenPolylineStitcher::stitch(layer->open_polylines_, storageLayer.open_polylines, layer->polygons_, epsilon, epsilon);
+    }
+    else
+    {
+        OpenPolylineStitcher::stitch(layer->open_polylines_, storageLayer.open_polylines, layer->polygons_, settings.get<coord_t>("wall_line_width_0"));
+    }
 
     storageLayer.open_polylines = Simplify(settings).polyline(storageLayer.open_polylines);
 
@@ -52,8 +61,7 @@ void createLayerWithParts(const Settings& settings, SliceLayer& storageLayer, Sl
 
     std::vector<SingleShape> result;
     const bool union_layers = settings.get<bool>("meshfix_union_all");
-    const ESurfaceMode surface_only = settings.get<ESurfaceMode>("magic_mesh_surface_mode");
-    if (surface_only == ESurfaceMode::Surface && ! union_layers)
+    if (surface_only && ! union_layers)
     { // Don't do anything with overlapping areas; no union nor xor
         result.reserve(layer->polygons_.size());
         for (const Polygon& poly : layer->polygons_)
