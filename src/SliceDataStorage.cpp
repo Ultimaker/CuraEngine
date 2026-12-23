@@ -452,7 +452,8 @@ Shape SliceDataStorage::getMachineBorder(int checking_extruder_nr) const
     disallowed_all_extruders = disallowed_all_extruders.processEvenOdd(ClipperLib::pftNonZero); // prevent overlapping disallowed areas from XORing
 
     Shape border_all_extruders = border; // each extruders border areas must be limited to the global border, which is the union of all extruders borders
-    if (mesh_group_settings.has("nozzle_offsetting_for_disallowed_areas") && mesh_group_settings.get<bool>("nozzle_offsetting_for_disallowed_areas"))
+    constexpr bool parent_lookup = true; // the front-end sends this as a global setting, so the mesh group itself doesn't contain it
+    if (mesh_group_settings.has("nozzle_offsetting_for_disallowed_areas", parent_lookup) && mesh_group_settings.get<bool>("nozzle_offsetting_for_disallowed_areas"))
     {
         for (size_t extruder_nr = 0; extruder_nr < extruder_is_used.size(); extruder_nr++)
         {
