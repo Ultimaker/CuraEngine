@@ -11,7 +11,6 @@
 #include <range/v3/algorithm/all_of.hpp>
 #include <range/v3/view/concat.hpp>
 #include <range/v3/view/drop.hpp>
-#include <range/v3/view/drop_last.hpp>
 #include <range/v3/view/enumerate.hpp>
 #include <range/v3/view/filter.hpp>
 #include <range/v3/view/slice.hpp>
@@ -166,9 +165,8 @@ void splitGlobalSupportAreasIntoSupportInfillParts(SliceDataStorage& storage, co
         }
         // We don't generate insets and infill area for the parts yet because later the skirt/brim and prime
         // tower will remove themselves from the support, so the outlines of the parts can be changed.
-        const coord_t layer_height = infill_extruder.settings_.get<coord_t>("layer_height");
         storage.support.supportLayers[layer_nr]
-            .fillInfillParts(layer_nr, global_support_areas_per_layer, layer_height, storage.meshes, support_line_width_here, wall_thickness_this_layer);
+            .fillInfillParts(layer_nr, global_support_areas_per_layer, storage.layer_positions, storage.meshes, support_line_width_here, wall_thickness_this_layer);
     }
 }
 
@@ -989,10 +987,8 @@ void generateOverhangAreasForMesh(SliceDataStorage& storage, SliceMeshStorage& m
     }
 
     // Don't generate overhang areas if the Z distance is higher than the objects we're generating support for.
-    const coord_t layer_height = Application::getInstance().current_slice_->scene.current_mesh_group->settings.get<coord_t>("layer_height");
     const coord_t z_distance_top = mesh.settings.get<coord_t>("support_top_distance");
-    const size_t z_distance_top_layers = (z_distance_top / layer_height) + 1;
-    if (z_distance_top_layers + 1 > storage.print_layer_count)
+    if (storage.layer_positions.getSupportLayer(LayerIndex(storage.print_layer_count) - 1, z_distance_top) < 0)
     {
         return;
     }
@@ -1215,8 +1211,8 @@ void generateSupportAreasForMesh(
     // early out
     const coord_t layer_thickness = mesh_group_settings.get<coord_t>("layer_height");
     const coord_t z_distance_top = ((mesh.settings.get<bool>("support_roof_enable")) ? roof_settings : infill_settings).get<coord_t>("support_top_distance");
-    const size_t layer_z_distance_top = (z_distance_top / layer_thickness) + 1;
-    if (layer_z_distance_top + 1 > layer_count)
+    const LayerIndex highest_support_layer = storage.layer_positions.getSupportLayer(LayerIndex(layer_count) - 1, z_distance_top);
+    if (highest_support_layer < 0)
     {
         return;
     }
@@ -1323,7 +1319,6 @@ void generateSupportAreasForMesh(
     const bool use_towers = infill_settings.get<bool>("support_use_towers") && max_tower_supported_diameter > 0;
 
     const coord_t z_distance_bottom = ((mesh.settings.get<bool>("support_bottom_enable")) ? bottom_settings : infill_settings).get<coord_t>("support_bottom_distance");
-    const size_t bottom_empty_layer_count = utils::round_up_divide(z_distance_bottom, layer_thickness); // number of empty layers between support and model
     const coord_t bottom_stair_step_height = std::max(static_cast<coord_t>(0), mesh.settings.get<coord_t>("support_bottom_stair_step_height"));
     const size_t bottom_stair_step_layer_count
         = bottom_stair_step_height / layer_thickness + 1; // the difference in layers between two stair steps. One is normal support (not stair-like)
@@ -1352,9 +1347,20 @@ void generateSupportAreasForMesh(
             bottom_stair_step_layer_count);
     }
 
-    for (size_t layer_idx = layer_count - 1 - layer_z_distance_top; layer_idx != static_cast<size_t>(-1); layer_idx--)
+    for (size_t layer_idx = highest_support_layer; layer_idx != static_cast<size_t>(-1); layer_idx--)
     {
-        Shape layer_this = mesh.full_overhang_areas[layer_idx + layer_z_distance_top];
+        // Get the overhangs that have their highest support on this layer. With adaptive layers, that can be multiple overhang layers or none.
+        const LayerIndex first_overhang_layer = storage.layer_positions.getOverhangLayer(layer_idx, z_distance_top);
+        const LayerIndex end_overhang_layer = std::min(storage.layer_positions.getOverhangLayer(layer_idx + 1, z_distance_top), LayerIndex(layer_count));
+        Shape layer_this;
+        for (LayerIndex overhang_layer = first_overhang_layer; overhang_layer < end_overhang_layer; ++overhang_layer)
+        {
+            layer_this.push_back(mesh.full_overhang_areas[overhang_layer]);
+        }
+        if (end_overhang_layer - first_overhang_layer > 1)
+        {
+            layer_this = layer_this.unionPolygons();
+        }
 
         if (extension_offset && ! is_support_mesh_place_holder)
         {
@@ -1398,6 +1404,9 @@ void generateSupportAreasForMesh(
             }
             layer_this = join(storage, *layer_above, layer_this).difference(model_mesh_on_layer);
         }
+
+        const size_t bottom_empty_layer_count
+            = LayerIndex(layer_idx) - storage.layer_positions.getLayerBelow(layer_idx, z_distance_bottom); // number of empty layers between support and model
 
         // make towers for small support
         if (use_towers)
@@ -1507,25 +1516,22 @@ void generateSupportAreasForMesh(
     }
 
     // Enforce top Z distance.
-    if (layer_z_distance_top > 1)
-    {
-        // this is performed after the main support generation loop above, because it affects the joining of polygons
-        // if this would be performed in the main loop then some support would not have been generated under the overhangs and consequently no support is generated for that,
-        // meaning almost no support would be generated in some cases which definitely need support.
-        const int max_checking_layer_idx
-            = std::max(0, std::min(static_cast<int>(storage.support.supportLayers.size()), static_cast<int>(layer_count - (layer_z_distance_top - 1))));
-
-        utils::parallel_for<size_t>(
-            0,
-            max_checking_layer_idx,
-            [&](const size_t layer_idx)
+    // this is performed after the main support generation loop above, because it affects the joining of polygons
+    // if this would be performed in the main loop then some support would not have been generated under the overhangs and consequently no support is generated for that,
+    // meaning almost no support would be generated in some cases which definitely need support.
+    utils::parallel_for<size_t>(
+        0,
+        layer_count,
+        [&storage, &support_areas, z_distance_top, layer_count](const size_t layer_idx)
+        {
+            const LayerIndex empty_layer_idx = storage.layer_positions.getOverhangLayer(layer_idx, z_distance_top) - 1; // The highest layer that is too close to the support.
+            if (empty_layer_idx > layer_idx && empty_layer_idx < layer_count)
             {
                 constexpr bool no_support_here = false;
                 constexpr bool no_prime_tower_here = false;
-                support_areas[layer_idx]
-                    = support_areas[layer_idx].difference(storage.getLayerOutlines(layer_idx + layer_z_distance_top - 1, no_support_here, no_prime_tower_here));
-            });
-    }
+                support_areas[layer_idx] = support_areas[layer_idx].difference(storage.getLayerOutlines(empty_layer_idx, no_support_here, no_prime_tower_here));
+            }
+        });
 
     // Procedure to remove floating support
     for (size_t layer_idx = 1; layer_idx < layer_count - 1; layer_idx++)
@@ -1913,19 +1919,23 @@ void generateSupportBottom(SliceDataStorage& storage, const SliceMeshStorage& me
     {
         return;
     }
-    const coord_t z_distance_bottom
-        = utils::round_up_divide(mesh.settings.get<coord_t>("support_bottom_distance"), layer_height); // Number of layers between support bottom and model.
+    const coord_t z_distance_bottom = mesh.settings.get<coord_t>("support_bottom_distance"); // Distance between support bottom and model.
     const coord_t bottom_line_width = mesh_group_settings.get<ExtruderTrain&>("support_bottom_extruder_nr").settings_.get<coord_t>("support_bottom_line_width");
     const coord_t bottom_outline_offset = mesh_group_settings.get<ExtruderTrain&>("support_bottom_extruder_nr").settings_.get<coord_t>("support_bottom_offset");
 
     const double minimum_bottom_area = mesh.settings.get<double>("minimum_bottom_area");
 
     std::vector<SupportLayer>& support_layers = storage.support.supportLayers;
-    for (LayerIndex layer_idx = support_layers.size() - 1; layer_idx >= static_cast<int>(z_distance_bottom); --layer_idx)
+    for (LayerIndex layer_idx = support_layers.size() - 1; layer_idx >= 0; --layer_idx)
     {
-        const unsigned int bottom_layer_idx_below = std::max(0, int(layer_idx) - int(bottom_layer_count) - int(z_distance_bottom));
+        const LayerIndex top_layer_idx_below = storage.layer_positions.getLayerBelow(layer_idx, z_distance_bottom); // Highest layer of the model that generates support bottom.
+        if (top_layer_idx_below < 0)
+        {
+            break;
+        }
+        const LayerIndex bottom_layer_idx_below = std::max(LayerIndex{ 0 }, storage.layer_positions.getLayerBelow(layer_idx - LayerIndex(bottom_layer_count), z_distance_bottom));
         Shape mesh_outlines;
-        for (auto layer_idx_below = bottom_layer_idx_below; layer_idx_below < layer_idx - z_distance_bottom + 1; layer_idx_below += 1)
+        for (LayerIndex layer_idx_below = bottom_layer_idx_below; layer_idx_below <= top_layer_idx_below; ++layer_idx_below)
         {
             mesh_outlines.push_back(mesh.layers[layer_idx_below].getOutlines());
         }
@@ -1945,28 +1955,34 @@ void generateSupportRoof(SliceDataStorage& storage, const SliceMeshStorage& mesh
     {
         return;
     }
-    const coord_t support_top_distance = mesh.settings.get<coord_t>("support_top_distance");
-    const coord_t z_distance_top = utils::round_up_divide(support_top_distance, layer_height); // Number of layers between support roof and model.
+    const coord_t z_distance_top = mesh.settings.get<coord_t>("support_top_distance"); // Distance between support roof and model.
     const coord_t roof_line_width = mesh_group_settings.get<ExtruderTrain&>("support_roof_extruder_nr").settings_.get<coord_t>("support_roof_line_width");
     const coord_t roof_outline_offset = mesh_group_settings.get<ExtruderTrain&>("support_roof_extruder_nr").settings_.get<coord_t>("support_roof_offset");
 
     const double minimum_roof_area = mesh.settings.get<double>("minimum_roof_area");
 
     std::vector<SupportLayer>& support_layers = storage.support.supportLayers;
-    for (LayerIndex layer_idx = static_cast<int>(support_layers.size() - z_distance_top) - 1; layer_idx >= 0; --layer_idx)
+    const auto get_top_layer_above = [&storage, roof_layer_count, z_distance_top](const LayerIndex& layer_idx)
     {
-        const LayerIndex top_layer_idx_above{
-            std::min(LayerIndex{ support_layers.size() - 1 }, LayerIndex{ layer_idx + roof_layer_count + z_distance_top })
-        }; // Maximum layer of the model that generates support roof.
+        return storage.layer_positions.getLayerAbove(layer_idx + LayerIndex(roof_layer_count) + 1, z_distance_top) - 1; // Maximum layer of the model that generates support roof.
+    };
+    for (LayerIndex layer_idx = support_layers.size() - 1; layer_idx >= 0; --layer_idx)
+    {
+        const LayerIndex bottom_layer_idx_above = storage.layer_positions.getLayerAbove(layer_idx, z_distance_top); // Minimum layer of the model that generates support roof.
+        if (bottom_layer_idx_above >= support_layers.size())
+        {
+            continue;
+        }
         Shape mesh_outlines;
-        for (auto layer_idx_above = top_layer_idx_above; layer_idx_above > layer_idx + z_distance_top - 1; layer_idx_above -= 1)
+        for (LayerIndex layer_idx_above = std::min(LayerIndex{ support_layers.size() - 1 }, get_top_layer_above(layer_idx)); layer_idx_above >= bottom_layer_idx_above;
+             --layer_idx_above)
         {
             mesh_outlines.push_back(mesh.layers[layer_idx_above].getOutlines());
         }
         Shape roofs;
         generateSupportInterfaceLayer(global_support_areas_per_layer[layer_idx], mesh_outlines, roof_line_width, roof_outline_offset, minimum_roof_area, roofs);
         support_layers[layer_idx].support_roof.push_back(roofs);
-        if (layer_idx > 0 && layer_idx < support_layers.size() - 1 && support_top_distance % layer_height != 0)
+        if (layer_idx > 0 && layer_idx < support_layers.size() - 1 && storage.layer_positions.getSupportReduction(layer_idx, z_distance_top) != 0)
         {
             support_layers[layer_idx].support_fractional_roof.push_back(roofs.difference(support_layers[layer_idx + 1].support_roof));
         }
@@ -1974,7 +1990,7 @@ void generateSupportRoof(SliceDataStorage& storage, const SliceMeshStorage& mesh
     }
 
     // Remove support in between the support roof and the model. Subtracts the roof polygons from the support polygons on the layers above it.
-    for (auto [layer_idx, support_layer] : support_layers | ranges::views::enumerate | ranges::views::drop(1) | ranges::views::drop_last(z_distance_top))
+    for (auto [layer_idx, support_layer] : support_layers | ranges::views::enumerate | ranges::views::drop(1))
     {
         if (support_layer.support_roof.empty())
         {
@@ -1982,7 +1998,7 @@ void generateSupportRoof(SliceDataStorage& storage, const SliceMeshStorage& mesh
         }
 
         int lower = static_cast<int>(layer_idx);
-        int upper = std::min(static_cast<int>(layer_idx + roof_layer_count + z_distance_top + 5), static_cast<int>(global_support_areas_per_layer.size()) - 1);
+        int upper = std::min(static_cast<int>(get_top_layer_above(layer_idx) + 5), static_cast<int>(global_support_areas_per_layer.size()) - 1);
         for (Shape& global_support : global_support_areas_per_layer | ranges::views::slice(lower, upper))
         {
             global_support = global_support.difference(support_layer.support_roof);

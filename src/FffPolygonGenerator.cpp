@@ -18,6 +18,7 @@
 #include "types/DraftShieldHeightLimitation.h"
 #include "types/EFillMethod.h"
 #include "types/EPlatformAdhesion.h"
+#include "types/ESupportStructure.h"
 #include "types/ESurfaceMode.h"
 #include "types/SlicingTolerance.h"
 
@@ -428,6 +429,17 @@ void FffPolygonGenerator::slices2polygons(SliceDataStorage& storage, TimeKeeper&
     {
         spdlog::warn("Stopping process because there are no non-empty layers.");
         return;
+    }
+
+    // Tree support still converts all vertical distances with the nominal layer height.
+    if (mesh_group_settings.get<bool>("adaptive_layer_height_enabled") && mesh_group_settings.get<ESupportStructure>("support_structure") != ESupportStructure::Tree)
+    {
+        std::vector<coord_t> layer_heights;
+        for (const SliceLayer& layer : storage.meshes.front()->layers) // All meshes have the same layers.
+        {
+            layer_heights.push_back(layer.thickness);
+        }
+        storage.layer_positions = LayerPositions(mesh_group_settings.get<coord_t>("layer_height"), layer_heights);
     }
 
     Progress::messageProgressStage(Progress::Stage::Support, &time_keeper);

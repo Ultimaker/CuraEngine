@@ -10,6 +10,7 @@
 #include "Settings.h"
 #include "SupportStorage.h"
 #include "types/LayerIndex.h"
+#include "types/LayerPositions.h"
 #include "types/NoCopy.h"
 #include "types/geometry/AABB3D.h"
 #include "types/geometry/MixedLinesSet.h"
@@ -29,6 +30,7 @@ class SliceDataStorage : public types::NoCopy
 {
 public:
     size_t print_layer_count; //!< The total number of layers (except the raft and filler layers)
+    types::LayerPositions layer_positions; //!< The heights of the layers, to convert vertical distances to layers.
 
     types::geometry::Point3LL model_size, model_min, model_max;
     types::geometry::AABB3D machine_size; //!< The bounding box with the width, height and depth of the printer.

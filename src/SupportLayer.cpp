@@ -3,6 +3,7 @@
 
 #include "SupportLayer.h"
 
+#include <algorithm>
 #include <list>
 #include <utility>
 
@@ -81,7 +82,7 @@ void SupportLayer::excludeAreasFromSupportInfillAreas(const Shape& exclude_polyg
 void SupportLayer::fillInfillParts(
     const LayerIndex layer_nr,
     const std::vector<Shape>& support_fill_per_layer,
-    const coord_t infill_layer_height,
+    const LayerPositions& layer_positions,
     const std::vector<std::shared_ptr<SliceMeshStorage>>& meshes,
     const coord_t support_line_width,
     const coord_t wall_thickness,
@@ -94,8 +95,8 @@ void SupportLayer::fillInfillParts(
     for (const auto& mesh : meshes)
     {
         const coord_t mesh_z_distance_top = mesh->settings.get<coord_t>("support_top_distance");
-        const size_t overhang_layer_nr = layer_nr + (mesh_z_distance_top / infill_layer_height) + 1;
-        if (overhang_layer_nr < mesh->overhang_areas.size())
+        const LayerIndex end_overhang_layer_nr = std::min(layer_positions.getOverhangLayer(layer_nr + 1, mesh_z_distance_top), LayerIndex(mesh->overhang_areas.size()));
+        for (LayerIndex overhang_layer_nr = layer_positions.getOverhangLayer(layer_nr, mesh_z_distance_top); overhang_layer_nr < end_overhang_layer_nr; ++overhang_layer_nr)
         {
             overhang_z_dist_above.push_back(mesh->overhang_areas[overhang_layer_nr]);
         }

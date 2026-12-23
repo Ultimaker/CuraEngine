@@ -169,9 +169,8 @@ PathConfigStorage::PathConfigStorage(const SliceDataStorage& storage, const Laye
         handleInitialLayerSpeedup(storage, layer_nr, initial_speedup_layer_count);
     }
 
-    const auto layer_height = Application::getInstance().current_slice_->scene.current_mesh_group->settings.get<coord_t>("layer_height");
     const auto support_top_distance = Application::getInstance().current_slice_->scene.current_mesh_group->settings.get<coord_t>("support_top_distance");
-    const coord_t leftover_support_distance = support_top_distance % layer_height;
+    const coord_t leftover_support_distance = storage.layer_positions.getSupportReduction(layer_nr, support_top_distance);
 
     support_fractional_infill_config = support_infill_config; // copy
     for (auto& config : support_fractional_infill_config)

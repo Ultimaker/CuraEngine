@@ -8,6 +8,7 @@
 
 #include "SupportInfillPart.h"
 #include "types/LayerIndex.h"
+#include "types/LayerPositions.h"
 #include "types/geometry/MixedLinesSet.h"
 #include "types/geometry/Shape.h"
 #include "types/geometry/SingleShape.h"
@@ -74,7 +75,7 @@ public:
      *
      * \param layer_nr The layer-index of the support layer to be filled.
      * \param support_fill_per_layer The support polygons to fill up with infill parts.
-     * \param infill_layer_height The layer height of the support-fill.
+     * \param layer_positions The heights of the layers.
      * \param meshes The model meshes to be supported, needed here to handle fractional support layer height.
      * \param support_line_width Line width of the support extrusions.
      * \param wall_thickness Wall-line thickness around the fill.
@@ -85,7 +86,7 @@ public:
     void fillInfillParts(
         const types::LayerIndex layer_nr,
         const std::vector<types::geometry::Shape>& support_fill_per_layer,
-        const types::coord_t infill_layer_height,
+        const types::LayerPositions& layer_positions,
         const std::vector<std::shared_ptr<SliceMeshStorage>>& meshes,
         const types::coord_t support_line_width,
         const types::coord_t wall_thickness,
