@@ -118,13 +118,13 @@ int SlicerLayer::getNextSegmentIdx(const SlicerSegment& segment, const size_t st
     return next_segment_idx;
 }
 
-void SlicerLayer::connectOpenPolylines(OpenLinesSet& open_polylines)
+void SlicerLayer::connectOpenPolylines(OpenLinesSet& open_polylines, const coord_t max_distance)
 {
     constexpr bool allow_reverse = false;
     // Search a bit fewer cells but at cost of covering more area.
     // Since acceptance area is small to start with, the extra is unlikely to hurt much.
     constexpr coord_t cell_size = largest_neglected_gap_first_phase * 2;
-    connectOpenPolylinesImpl(open_polylines, largest_neglected_gap_second_phase, cell_size, allow_reverse);
+    connectOpenPolylinesImpl(open_polylines, max_distance, cell_size, allow_reverse);
 }
 
 void SlicerLayer::stitch(OpenLinesSet& open_polylines)
@@ -729,23 +729,23 @@ void SlicerLayer::makePolygons(const Mesh* mesh)
 
     makeBasicPolygonLoops(open_polylines);
 
-    connectOpenPolylines(open_polylines);
+    // Surface mode traces the mesh. Reconnect fragments of the same line, but leave gaps open.
+    const ESurfaceMode surface_mode = mesh->settings_.get<ESurfaceMode>("magic_mesh_surface_mode");
+    const bool surface_only = surface_mode == ESurfaceMode::Surface;
+    connectOpenPolylines(open_polylines, surface_only ? epsilon : largest_neglected_gap_second_phase);
 
-    // TODO: (?) for mesh surface mode: connect open polygons. Maybe the above algorithm can create two open polygons which are actually connected when the starting segment is in
-    // the middle between the two open polygons.
-
-    if (mesh->settings_.get<ESurfaceMode>("magic_mesh_surface_mode") == ESurfaceMode::Normal)
-    { // don't stitch when using (any) mesh surface mode, i.e. also don't stitch when using mixed mesh surface and closed polygons, because then polylines which are supposed to be
-      // open will be closed
+    if (surface_mode == ESurfaceMode::Normal)
+    {
         stitch(open_polylines);
     }
 
-    if (mesh->settings_.get<bool>("meshfix_extensive_stitching"))
+    if (! surface_only && mesh->settings_.get<bool>("meshfix_extensive_stitching"))
     {
         stitch_extensive(open_polylines);
     }
 
-    if (mesh->settings_.get<bool>("meshfix_keep_open_polygons"))
+    // Surface mode already prints the open path. A polygon copy would also print a closing edge.
+    if (! surface_only && mesh->settings_.get<bool>("meshfix_keep_open_polygons"))
     {
         for (const OpenPolyline& polyline : open_polylines)
         {

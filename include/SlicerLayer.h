@@ -67,14 +67,14 @@ protected:
     int getNextSegmentIdx(const SlicerSegment& segment, const size_t start_segment_idx) const;
 
     /*!
-     * Connecting polygons that are not closed yet, as models are not always perfect manifold we need to join some stuff up to get proper polygons.
-     * First link up polygon ends that are within 2 microns.
+     * Connect nearby polyline endpoints without reversing the lines.
      *
      * Clears all open polylines which are used up in the process
      *
-     * \param[in,out] open_polylines The polylines which are stiched, but couldn't be closed into a loop
+     * \param[in,out] open_polylines The polylines that could not be closed into a loop.
+     * \param max_distance Maximum distance between endpoints, in microns.
      */
-    void connectOpenPolylines(types::geometry::OpenLinesSet& open_polylines);
+    void connectOpenPolylines(types::geometry::OpenLinesSet& open_polylines, types::coord_t max_distance);
 
     /*!
      * Link up all the missing ends, closing up the smallest gaps first. This is an inefficient implementation which can run in O(n*n*n) time.
