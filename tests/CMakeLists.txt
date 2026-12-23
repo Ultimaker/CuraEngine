@@ -20,6 +20,7 @@ set(TESTS_SRC_BASE
 )
 
 set(TESTS_SRC_INTEGRATION
+        GradualInfillTest
         SlicePhaseTest
 )
 

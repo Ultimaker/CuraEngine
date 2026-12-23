@@ -2325,14 +2325,18 @@ bool FffGcodeWriter::processSingleLayerInfill(
         }
 
         const bool fill_gaps = density_idx == 0; // Only fill gaps in the lowest infill density pattern.
-        if (! infill_below_skin.empty())
+        if (! infill_below_skin.empty() && density_idx < last_idx)
+        {
+            // The infill below skin was already generated along with the sparsest infill. Leave it out of the denser areas as well.
+            in_outline = in_outline.difference(infill_below_skin);
+        }
+        else if (! infill_below_skin.empty())
         {
             // infill region with skin above has to be printed bridge-like
             constexpr EFillMethod skin_support_pattern = EFillMethod::Lines;
             constexpr bool skin_support_zig_zaggify = false;
             constexpr bool skin_support_connect_polygons = false;
             constexpr size_t skin_support_infill_multiplier = 1;
-            constexpr size_t min_skin_support_wall_count = 0;
             constexpr size_t skin_support_wall_count = 0;
             constexpr coord_t small_area_width = 0;
             wall_tool_paths.emplace_back(std::vector<VariableWidthLines>());
@@ -2372,20 +2376,10 @@ bool FffGcodeWriter::processSingleLayerInfill(
                 mesh.cross_fill_provider,
                 lightning_layer,
                 &mesh);
-            if (density_idx < last_idx)
-            {
-                const coord_t cut_offset = get_cut_offset(skin_support_zig_zaggify, infill_line_width, min_skin_support_wall_count);
-                Shape tool = infill_below_skin.offset(static_cast<int>(cut_offset));
-                infill_lines_here = tool.intersection(infill_lines_here);
-            }
-            skin_support_lines.push_back(infill_lines_here);
 
             // normal processing for the infill that isn't below skin
             in_outline = infill_not_below_skin;
-            if (density_idx == last_idx)
-            {
-                sparse_in_outline = infill_not_below_skin;
-            }
+            sparse_in_outline = infill_not_below_skin;
         }
 
         const coord_t circumference = in_outline.length();
