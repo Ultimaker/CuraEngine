@@ -1023,7 +1023,6 @@ Shape generateVaryingXYDisallowedArea(const SliceMeshStorage& storage, const Lay
 {
     const auto& mesh_group_settings = Application::getInstance().current_slice_->scene.current_mesh_group->settings;
     const Simplify simplify{ mesh_group_settings };
-    const auto layer_thickness = mesh_group_settings.get<coord_t>("layer_height");
     const auto support_distance_top = static_cast<double>(mesh_group_settings.get<coord_t>("support_top_distance"));
     const auto support_distance_bot = static_cast<double>(mesh_group_settings.get<coord_t>("support_bottom_distance"));
     const auto overhang_angle = mesh_group_settings.get<AngleRadians>("support_angle");
@@ -1060,7 +1059,7 @@ Shape generateVaryingXYDisallowedArea(const SliceMeshStorage& storage, const Lay
         z_distances_layer_deltas.emplace_back(
             z_delta_poly_t{
                 .support_distance = support_distance_bot,
-                .delta_z = -static_cast<double>(layer_index_offset * layer_thickness),
+                .delta_z = -static_cast<double>(storage.getLayerHeight(layer_idx)),
                 .layer_delta = layer_below,
             });
     }
@@ -1072,7 +1071,7 @@ Shape generateVaryingXYDisallowedArea(const SliceMeshStorage& storage, const Lay
         z_distances_layer_deltas.emplace_back(
             z_delta_poly_t{
                 .support_distance = support_distance_top,
-                .delta_z = static_cast<double>(layer_index_offset * layer_thickness),
+                .delta_z = static_cast<double>(storage.getLayerHeight(layer_idx_above)),
                 .layer_delta = layer_above,
             });
     }
@@ -1668,24 +1667,28 @@ std::pair<Shape, Shape> computeBasicAndFullOverhang(const SliceDataStorage& stor
     constexpr bool no_support = false;
     constexpr bool no_prime_tower = false;
 
-    constexpr double smooth_height = 0.4; // mm
-    const LayerIndex layers_below{ static_cast<LayerIndex::value_type>(std::round(smooth_height / mesh.settings.get<double>("layer_height"))) };
-
-    const coord_t layer_height = mesh.settings.get<coord_t>("layer_height");
     const AngleRadians support_angle = mesh.settings.get<AngleRadians>("support_angle");
     const double tan_angle = types::boundedTan(support_angle); // The X/Y component of the support angle
-    // overhang areas protruding less then `max_dist_from_lower_layer` don't need support
-    const coord_t max_dist_from_lower_layer = tan_angle * layer_height; // Maximum horizontal distance that can be bridged.
 
     // To avoids generating support for textures on vertical surfaces, a moving average
     // is taken over smooth_height. The smooth_height is currently an educated guess
     // that we might want to expose to the frontend in the future.
+    constexpr coord_t smooth_height = 400; // In micrometers.
+
+    // overhang areas protruding less than the distance that the support angle allows for the height of the layer don't need support
     const Shape original_outlines_below{ storage.getLayerOutlines(layer_idx - 1, no_support, no_prime_tower) };
-    Shape outlines_below = original_outlines_below.offset(max_dist_from_lower_layer);
-    for (int layer_idx_offset = 2; layer_idx - layer_idx_offset >= 0 && layer_idx_offset <= layers_below; layer_idx_offset++)
+    Shape outlines_below = original_outlines_below.offset(static_cast<coord_t>(tan_angle * mesh.getLayerHeight(layer_idx)));
+
+    coord_t smoothed_height = 0;
+    coord_t smoothed_distance = 0; // Maximum horizontal distance that can be bridged over the smoothed height.
+    for (LayerIndex smoothed_layer = layer_idx; 2 * smoothed_height + mesh.getLayerHeight(smoothed_layer) <= 2 * smooth_height; --smoothed_layer)
     {
-        auto outlines_below_ = storage.getLayerOutlines(layer_idx - layer_idx_offset, no_support, no_prime_tower).offset(max_dist_from_lower_layer * layer_idx_offset);
-        outlines_below = outlines_below.unionPolygons(outlines_below_);
+        smoothed_height += mesh.getLayerHeight(smoothed_layer);
+        smoothed_distance += static_cast<coord_t>(tan_angle * mesh.getLayerHeight(smoothed_layer));
+        if (smoothed_layer < layer_idx && smoothed_layer > 0)
+        {
+            outlines_below = outlines_below.unionPolygons(storage.getLayerOutlines(smoothed_layer - 1, no_support, no_prime_tower).offset(smoothed_distance));
+        }
     }
 
     Shape basic_overhang = mesh.settings.get<bool>("support_enable") ? outlines.difference(outlines_below) : Shape{};
@@ -1707,7 +1710,7 @@ std::pair<Shape, Shape> computeBasicAndFullOverhang(const SliceDataStorage& stor
 
     Shape overhang_extended = basic_overhang
                                   // +0.1mm for easier joining with support from layer above
-                                  .offset(max_dist_from_lower_layer * layers_below + mmToInt(0.1));
+                                  .offset(smoothed_distance + mmToInt(0.1));
     Shape full_overhang = overhang_extended.intersection(outlines);
 
     return std::make_pair(basic_overhang, full_overhang);

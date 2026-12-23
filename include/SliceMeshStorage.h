@@ -96,6 +96,12 @@ public:
     bool isModelMesh() const;
 
     /*!
+     * Gets the height of a layer, to calculate with vertical distances. With adaptive layers, that is the actual height of the layer.
+     * Otherwise it is the nominal layer height, also for the initial layer and for layers outside of the model.
+     */
+    types::coord_t getLayerHeight(const types::LayerIndex& layer_idx) const;
+
+    /*!
      * \return the mesh's user specified z seam hint
      */
     types::geometry::Point2LL getZSeamHint() const;
