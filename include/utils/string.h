@@ -65,6 +65,12 @@ static inline int stringcasecompare(const char* a, const char* b)
  */
 static inline void writeInt2mm(const int32_t coord, std::ostream& ss)
 {
+    if (coord == 0)
+    { // counting the trailing zeros below needs at least one other digit
+        ss << '0';
+        return;
+    }
+
     constexpr size_t buffer_size = 24;
     char buffer[buffer_size];
     int char_count
