@@ -129,8 +129,9 @@ void FffGcodeWriter::writeGCode(SliceDataStorage& storage, TimeKeeper& time_keep
         auto& mesh = *mesh_ptr;
         size_t mesh_layer_num = mesh.layers.size();
 
-        // calculation of _actual_ number of layers in loop.
-        while (mesh_layer_num > 0 && mesh.layers[mesh_layer_num - 1].getOutlines().empty())
+        // A surface can consist entirely of open paths, which have no closed outline.
+        const bool surface_only = mesh.settings.get<ESurfaceMode>("magic_mesh_surface_mode") == ESurfaceMode::Surface;
+        while (mesh_layer_num > 0 && mesh.layers[mesh_layer_num - 1].getOutlines().empty() && (! surface_only || mesh.layers[mesh_layer_num - 1].open_polylines.empty()))
         {
             mesh_layer_num--;
         }
