@@ -39,6 +39,7 @@ set(TESTS_SRC_UTILS
         PolygonTest
         PolygonUtilsTest
         SimplifyTest
+        SmallSupportTowerTest
         SmoothTest
         SparseGridTest
         StringTest
