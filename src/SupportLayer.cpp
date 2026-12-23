@@ -53,11 +53,15 @@ void SupportLayer::excludeAreasFromSupportInfillAreas(const Shape& exclude_polyg
         // the rest we add to the support_infill_parts (but after part_count_to_check)
         support_infill_part.outline_ = smaller_support_islands[0];
 
+        // copy these, since adding parts can move the current part to a different place in memory
+        const coord_t support_line_width = support_infill_part.support_line_width_;
+        const bool use_fractional_config = support_infill_part.use_fractional_config_;
+        const coord_t inset_width_to_generate = support_infill_part.inset_width_to_generate_;
+
         for (size_t support_island_idx = 1; support_island_idx < smaller_support_islands.size(); ++support_island_idx)
         {
             const SingleShape& smaller_island = smaller_support_islands[support_island_idx];
-            support_infill_parts
-                .emplace_back(smaller_island, support_infill_part.support_line_width_, support_infill_part.use_fractional_config_, support_infill_part.inset_width_to_generate_);
+            support_infill_parts.emplace_back(smaller_island, support_line_width, use_fractional_config, inset_width_to_generate);
         }
     }
 
