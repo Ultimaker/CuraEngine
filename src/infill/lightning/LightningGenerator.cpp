@@ -45,9 +45,9 @@ LightningGenerator::LightningGenerator(const SliceMeshStorage& mesh)
     const auto infill_extruder = mesh.settings.get<ExtruderTrain&>("infill_extruder_nr");
     const auto layer_thickness = infill_extruder.settings_.get<coord_t>(
         "layer_height"); // Note: There's not going to be a layer below the first one, so the 'initial layer height' doesn't have to be taken into account.
-    const auto infill_line_width = infill_extruder.settings_.get<coord_t>("infill_line_width");
+    const auto infill_line_width = mesh.settings.get<coord_t>("infill_line_width");
     const auto infill_wall_line_count = static_cast<coord_t>(mesh.settings.get<size_t>("infill_wall_line_count"));
-    const auto line_distance = infill_extruder.settings_.get<coord_t>("infill_line_distance");
+    const auto line_distance = mesh.settings.get<coord_t>("infill_line_distance");
     const auto overhang_angle = infill_extruder.settings_.get<AngleRadians>("lightning_infill_overhang_angle");
     const auto prune_angle = infill_extruder.settings_.get<AngleRadians>("lightning_infill_prune_angle");
     const auto straightening_angle = infill_extruder.settings_.get<AngleRadians>("lightning_infill_straightening_angle");
