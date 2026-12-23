@@ -1676,18 +1676,26 @@ std::pair<Shape, Shape> computeBasicAndFullOverhang(const SliceDataStorage& stor
     constexpr coord_t smooth_height = 400; // In micrometers.
 
     // overhang areas protruding less than the distance that the support angle allows for the height of the layer don't need support
+    const coord_t layer_height = mesh.getLayerHeight(layer_idx);
     const Shape original_outlines_below{ storage.getLayerOutlines(layer_idx - 1, no_support, no_prime_tower) };
-    Shape outlines_below = original_outlines_below.offset(static_cast<coord_t>(tan_angle * mesh.getLayerHeight(layer_idx)));
+    Shape outlines_below = original_outlines_below.offset(static_cast<coord_t>(tan_angle * layer_height));
 
+    // Adaptive smoothing stops at the initial layer. Fixed layers use the full nominal window even near the build plate.
+    const bool adaptive = mesh.settings.get<bool>("adaptive_layer_height_enabled");
     coord_t smoothed_height = 0;
     coord_t smoothed_distance = 0; // Maximum horizontal distance that can be bridged over the smoothed height.
-    for (LayerIndex smoothed_layer = layer_idx; 2 * smoothed_height + mesh.getLayerHeight(smoothed_layer) <= 2 * smooth_height; --smoothed_layer)
+    for (LayerIndex layer_offset = 0; ! adaptive || layer_offset <= layer_idx; ++layer_offset)
     {
-        smoothed_height += mesh.getLayerHeight(smoothed_layer);
-        smoothed_distance += static_cast<coord_t>(tan_angle * mesh.getLayerHeight(smoothed_layer));
-        if (smoothed_layer < layer_idx && smoothed_layer > 0)
+        const coord_t height = adaptive ? mesh.getLayerHeight(layer_idx - layer_offset) : layer_height;
+        if (2 * smoothed_height + height > 2 * smooth_height)
         {
-            outlines_below = outlines_below.unionPolygons(storage.getLayerOutlines(smoothed_layer - 1, no_support, no_prime_tower).offset(smoothed_distance));
+            break;
+        }
+        smoothed_height += height;
+        smoothed_distance += static_cast<coord_t>(tan_angle * height);
+        if (layer_offset > 0 && layer_offset < layer_idx)
+        {
+            outlines_below = outlines_below.unionPolygons(storage.getLayerOutlines(layer_idx - layer_offset - 1, no_support, no_prime_tower).offset(smoothed_distance));
         }
     }
 
