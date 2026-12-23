@@ -294,6 +294,8 @@ std::pair<types::geometry::Shape, types::geometry::Shape>
  * From below the roof, the towers are added to the normal support layer and
  * handled as normal support area.
  * \param settings The settings to use for towers.
+ * \param xy_disallowed_area The area excluded by the model and support X/Y distance.
+ * \param half_min_feature_width The inset used to remove unprintable support features.
  * \param supportLayer_this The support areas in the layer for which we are
  * creating towers/struts
  * \param tower_roofs The parts of roofs which need to expand downward until
@@ -305,6 +307,7 @@ std::pair<types::geometry::Shape, types::geometry::Shape>
 void handleTowers(
     const Settings& settings,
     const types::geometry::Shape& xy_disallowed_area,
+    types::coord_t half_min_feature_width,
     types::geometry::Shape& supportLayer_this,
     std::vector<types::geometry::Shape>& tower_roofs,
     std::vector<std::vector<types::geometry::Shape>>& overhang_points,
