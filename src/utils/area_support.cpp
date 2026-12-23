@@ -42,6 +42,7 @@
 #include "types/EPlatformAdhesion.h"
 #include "types/ESupportStructure.h"
 #include "types/ESupportType.h"
+#include "types/ESurfaceMode.h"
 #include "types/Ratio.h"
 #include "types/SupportDistPriority.h"
 #include "types/ThreadPool.h"
@@ -1174,6 +1175,35 @@ Shape generateVaryingXYDisallowedArea(const SliceMeshStorage& storage, const Lay
     return varying_xy_disallowed_areas;
 }
 
+Shape generateXYDisallowedArea(const SliceMeshStorage& mesh, const LayerIndex layer_idx, const coord_t xy_distance_overhang)
+{
+    // we also want to use the min XY distance when the support is resting on a sloped surface so we calculate the area of the
+    // layer below that protrudes beyond the current layer's area and combine it with the current layer's overhang disallowed area
+    const Shape minimum_xy_disallowed_areas = mesh.layers[layer_idx].getOutlines().offset(xy_distance_overhang);
+    const Shape varying_xy_disallowed_areas = generateVaryingXYDisallowedArea(mesh, layer_idx);
+    return minimum_xy_disallowed_areas.unionPolygons(varying_xy_disallowed_areas);
+}
+
+Shape generateXYDisallowedAreaForSupportMeshes(const SliceDataStorage& storage, const LayerIndex layer_idx, const coord_t xy_distance, const coord_t xy_distance_overhang)
+{
+    Shape disallowed_area;
+    for (const std::shared_ptr<SliceMeshStorage>& mesh : storage.meshes)
+    {
+        if (! mesh->isModelMesh() || mesh->settings.get<bool>("support_mesh"))
+        {
+            continue;
+        }
+        disallowed_area.push_back(generateXYDisallowedArea(*mesh, layer_idx, xy_distance_overhang));
+
+        // Surfaces that are not closed have no area to find the slope of, so always keep the regular distance from those.
+        if (mesh->settings.get<ESurfaceMode>("magic_mesh_surface_mode") != ESurfaceMode::Normal)
+        {
+            disallowed_area.push_back(mesh->layers[layer_idx].open_polylines.offset(mmToInt(0.1) + xy_distance));
+        }
+    }
+    return disallowed_area.unionPolygons();
+}
+
 /*
  * Algorithm:
  * From top layer to bottom layer:
@@ -1291,22 +1321,22 @@ void generateSupportAreasForMesh(
                 layer_idx,
                 scripta::CellVDI{ "sloped_area_detection_width", sloped_area_detection_width });
 
-            if (! is_support_mesh_place_holder)
-            { // don't compute overhang for support meshes
-                if (use_xy_distance_overhang) // Z overrides XY distance.
-                {
-                    // we also want to use the min XY distance when the support is resting on a sloped surface so we calculate the area of the
-                    // layer below that protrudes beyond the current layer's area and combine it with the current layer's overhang disallowed area
-
-                    Shape minimum_xy_disallowed_areas = mesh.layers[layer_idx].getOutlines().offset(xy_distance_overhang);
-                    Shape varying_xy_disallowed_areas = generateVaryingXYDisallowedArea(mesh, layer_idx);
-                    xy_disallowed_per_layer[layer_idx] = minimum_xy_disallowed_areas.unionPolygons(varying_xy_disallowed_areas);
-                    scripta::log("support_xy_disallowed_areas", xy_disallowed_per_layer[layer_idx], SectionType::Support, layer_idx);
-                }
-            }
-            if (is_support_mesh_place_holder || ! use_xy_distance_overhang)
+            if (! use_xy_distance_overhang)
             {
                 xy_disallowed_per_layer[layer_idx] = outlines.offset(xy_distance);
+            }
+            else // Z overrides XY distance.
+            {
+                if (is_support_mesh_place_holder)
+                {
+                    // Support meshes have no outlines of their own. They have to keep their distance from all the models that they may be supporting.
+                    xy_disallowed_per_layer[layer_idx] = generateXYDisallowedAreaForSupportMeshes(storage, layer_idx, xy_distance, xy_distance_overhang);
+                }
+                else
+                {
+                    xy_disallowed_per_layer[layer_idx] = generateXYDisallowedArea(mesh, layer_idx, xy_distance_overhang);
+                }
+                scripta::log("support_xy_disallowed_areas", xy_disallowed_per_layer[layer_idx], SectionType::Support, layer_idx);
             }
         });
 
