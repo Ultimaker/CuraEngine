@@ -13,6 +13,7 @@
 #include "types/Coord_t.h"
 #include "types/geometry/Matrix4x3D.h"
 #include "types/geometry/OpenPolyline.h"
+#include "types/geometry/Point3LL.h"
 #include "types/geometry/Polygon.h"
 #include "utils/polygon_utils.h"
 
@@ -75,6 +76,57 @@ class SlicePhaseTest : public testing::Test
         Application::getInstance().current_slice_->scene.extruders.push_back(ExtruderTrain(0, &scene.settings));
     }
 };
+
+/*
+ * A narrow gap must stay open, regardless of where the model is on the build plate.
+ */
+TEST_F(SlicePhaseTest, NarrowGap)
+{
+    const Scene& scene = Application::getInstance().current_slice_->scene;
+    const auto layer_thickness = scene.settings.get<coord_t>("layer_height");
+    const auto initial_layer_thickness = scene.settings.get<coord_t>("layer_height_0");
+    constexpr bool variable_layer_height = false;
+    constexpr std::vector<AdaptiveLayer>* variable_layer_height_values = nullptr;
+    constexpr size_t num_layers = 10;
+    constexpr coord_t height = 2000;
+    constexpr coord_t gap = 15;
+
+    for (coord_t offset = 0; offset < 30; offset += 5)
+    {
+        // A square ring, cut open by the gap. That makes it a single outline. If the gap closes, it becomes an outline with a hole.
+        Polygon ring;
+        ring.emplace_back(10000, offset + gap);
+        ring.emplace_back(10000, 5000);
+        ring.emplace_back(0, 5000);
+        ring.emplace_back(0, -5000);
+        ring.emplace_back(10000, -5000);
+        ring.emplace_back(10000, offset);
+        ring.emplace_back(9000, offset);
+        ring.emplace_back(9000, -4000);
+        ring.emplace_back(1000, -4000);
+        ring.emplace_back(1000, 4000);
+        ring.emplace_back(9000, 4000);
+        ring.emplace_back(9000, offset + gap);
+
+        Mesh mesh(scene.settings);
+        for (auto iterator = ring.beginSegments(); iterator != ring.endSegments(); ++iterator)
+        {
+            const Point2LL& start = (*iterator).start;
+            const Point2LL& end = (*iterator).end;
+            mesh.addFace(Point3LL(start, 0), Point3LL(end, 0), Point3LL(end, height));
+            mesh.addFace(Point3LL(end, height), Point3LL(start, height), Point3LL(start, 0));
+        }
+        mesh.finish();
+
+        const Slicer slicer(&mesh, layer_thickness, num_layers, variable_layer_height, variable_layer_height_values, SlicingTolerance::Middle, initial_layer_thickness);
+
+        for (const SlicerLayer& layer : slicer.layers)
+        {
+            ASSERT_EQ(layer.polygons_.size(), 1) << "The gap at " << offset << " must not split the outline.";
+            EXPECT_EQ(layer.polygons_[0].area(), ring.area()) << "The gap at " << offset << " must keep its width.";
+        }
+    }
+}
 
 TEST_F(SlicePhaseTest, Cube)
 {
