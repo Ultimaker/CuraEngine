@@ -634,19 +634,12 @@ void SkinInfillAreaComputation::generateInfillSupport(SliceMeshStorage& mesh)
 void SkinInfillAreaComputation::generateGradualInfill(SliceMeshStorage& mesh)
 {
     // no early-out for this function; it needs to initialize the [infill_area_per_combine_per_density]
-    double layer_skip_count = 8; // skip every so many layers as to ignore small gaps in the model making computation more easy
+    double max_layer_skip_count = 8; // skip every so many layers as to ignore small gaps in the model making computation more easy
     if (! mesh.settings.get<bool>("skin_no_small_gaps_heuristic"))
     {
-        layer_skip_count = 1;
+        max_layer_skip_count = 1;
     }
     const coord_t gradual_infill_step_height = mesh.settings.get<coord_t>("gradual_infill_step_height");
-    const size_t gradual_infill_step_layer_count
-        = utils::round_divide(gradual_infill_step_height, mesh.settings.get<coord_t>("layer_height")); // The difference in layer count between consecutive density infill areas
-
-    // make gradual_infill_step_height divisible by layer_skip_count
-    double n_skip_steps_per_gradual_step
-        = std::max(1.0, std::ceil(gradual_infill_step_layer_count / layer_skip_count)); // only decrease layer_skip_count to make it a divisor of gradual_infill_step_layer_count
-    layer_skip_count = gradual_infill_step_layer_count / n_skip_steps_per_gradual_step;
     const size_t max_infill_steps = mesh.settings.get<size_t>("gradual_infill_steps");
 
     const LayerIndex mesh_min_layer = mesh.settings.get<size_t>("initial_bottom_layers");
@@ -683,10 +676,16 @@ void SkinInfillAreaComputation::generateGradualInfill(SliceMeshStorage& mesh)
             }
             Shape less_dense_infill = infill_area; // one step less dense with each infill_step
             Shape sum_more_dense; // NOTE: Only used for zig-zag or connected fills.
+            LayerIndex max_layer = layer_idx;
             for (size_t infill_step = 0; infill_step < max_infill_steps; infill_step++)
             {
-                LayerIndex min_layer = layer_idx + infill_step * gradual_infill_step_layer_count + static_cast<size_t>(layer_skip_count);
-                LayerIndex max_layer = layer_idx + (infill_step + 1) * gradual_infill_step_layer_count;
+                const LayerIndex step_start_layer = max_layer;
+                max_layer = mesh.getLayerAbove(step_start_layer, gradual_infill_step_height);
+
+                // make the number of layers in this step divisible by layer_skip_count
+                const double step_layer_count = max_layer - step_start_layer;
+                const double layer_skip_count = step_layer_count / std::ceil(step_layer_count / max_layer_skip_count);
+                const LayerIndex min_layer = step_start_layer + static_cast<size_t>(layer_skip_count);
 
                 for (double upper_layer_idx = min_layer; upper_layer_idx <= max_layer; upper_layer_idx += layer_skip_count)
                 {

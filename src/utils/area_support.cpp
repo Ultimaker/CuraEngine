@@ -387,15 +387,7 @@ void generateGradualSupport(SliceDataStorage& storage)
     const Simplify simplifier(infill_extruder.settings_);
 
     // no early-out for this function; it needs to initialize the [infill_area_per_combine_per_density]
-    double layer_skip_count{ 8.0 }; // skip every so many layers as to ignore small gaps in the model making computation more easy
-    size_t gradual_support_step_layer_count = utils::round_divide(
-        gradual_support_step_height,
-        mesh_group_settings.get<coord_t>("layer_height")); // The difference in layer count between consecutive density infill areas.
-
-    // make gradual_support_step_height divisable by layer_skip_count
-    const auto n_skip_steps_per_gradual_step
-        = std::max(1.0, std::ceil(gradual_support_step_layer_count / layer_skip_count)); // only decrease layer_skip_count to make it a divisor of gradual_support_step_layer_count
-    layer_skip_count = gradual_support_step_layer_count / n_skip_steps_per_gradual_step;
+    constexpr double max_layer_skip_count = 8.0; // skip every so many layers as to ignore small gaps in the model making computation more easy
 
     LayerIndex min_layer = 0;
     LayerIndex max_layer = total_layer_count - 1;
@@ -436,10 +428,16 @@ void generateGradualSupport(SliceDataStorage& storage)
             const Shape infill_area = support_infill_part.base_inside_contour_.value_or(wall_inside_area);
             Shape less_dense_support = infill_area; // one step less dense with each density_step
             Shape sum_more_dense; // NOTE: Only used for zig-zag or connected fills.
+            LayerIndex actual_max_layer = layer_nr;
             for (unsigned int density_step = 0; density_step < max_density_steps; ++density_step)
             {
-                LayerIndex actual_min_layer{ layer_nr + density_step * gradual_support_step_layer_count + static_cast<LayerIndex::value_type>(layer_skip_count) };
-                LayerIndex actual_max_layer{ layer_nr + (density_step + 1) * gradual_support_step_layer_count };
+                const LayerIndex step_start_layer = actual_max_layer;
+                actual_max_layer = storage.meshes.front()->getLayerAbove(step_start_layer, gradual_support_step_height); // All meshes have the same layers.
+
+                // make the number of layers in this step divisible by layer_skip_count
+                const double step_layer_count = actual_max_layer - step_start_layer;
+                const double layer_skip_count = step_layer_count / std::ceil(step_layer_count / max_layer_skip_count);
+                const LayerIndex actual_min_layer{ step_start_layer + static_cast<LayerIndex::value_type>(layer_skip_count) };
 
                 for (double upper_layer_idx = actual_min_layer; upper_layer_idx <= actual_max_layer; upper_layer_idx += layer_skip_count)
                 {

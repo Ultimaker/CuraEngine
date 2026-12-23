@@ -31,6 +31,7 @@ set(TESTS_SRC_UTILS
         AABBTest
         AABB3DTest
         CoordTTest
+        GradualDensityTest
         IntPointTest
         LinearAlg2DTest
         MathTest
