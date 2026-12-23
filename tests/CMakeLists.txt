@@ -21,6 +21,7 @@ set(TESTS_SRC_BASE
 
 set(TESTS_SRC_INTEGRATION
         SlicePhaseTest
+        SurfaceModeTest
 )
 
 set(TESTS_SRC_SETTINGS

@@ -130,7 +130,9 @@ void FffGcodeWriter::writeGCode(SliceDataStorage& storage, TimeKeeper& time_keep
         size_t mesh_layer_num = mesh.layers.size();
 
         // calculation of _actual_ number of layers in loop.
-        while (mesh_layer_num > 0 && mesh.layers[mesh_layer_num - 1].getOutlines().empty())
+        // Open polylines are only printed in surface mode, so a layer with nothing else is empty in normal mode.
+        const bool print_open_polylines = mesh.settings.get<ESurfaceMode>("magic_mesh_surface_mode") != ESurfaceMode::Normal;
+        while (mesh_layer_num > 0 && mesh.layers[mesh_layer_num - 1].getOutlines().empty() && (! print_open_polylines || mesh.layers[mesh_layer_num - 1].open_polylines.empty()))
         {
             mesh_layer_num--;
         }
@@ -1859,7 +1861,7 @@ void FffGcodeWriter::addMeshLayerToGCode(
 
     const SliceLayer& layer = mesh.layers[gcode_layer.getLayerNr()];
 
-    if (layer.parts.empty())
+    if (layer.parts.empty() && layer.open_polylines.empty())
     {
         return;
     }
