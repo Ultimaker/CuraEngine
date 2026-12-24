@@ -42,6 +42,7 @@ set(TESTS_SRC_UTILS
         SmoothTest
         SparseGridTest
         StringTest
+        SupportRoofTest
         UnionFindTest
 )
 

@@ -11,10 +11,8 @@
 #include <range/v3/algorithm/all_of.hpp>
 #include <range/v3/view/concat.hpp>
 #include <range/v3/view/drop.hpp>
-#include <range/v3/view/drop_last.hpp>
 #include <range/v3/view/enumerate.hpp>
 #include <range/v3/view/filter.hpp>
-#include <range/v3/view/slice.hpp>
 #include <range/v3/view/sliding.hpp>
 #include <range/v3/view/take.hpp>
 #include <range/v3/view/zip.hpp>
@@ -1953,6 +1951,7 @@ void generateSupportRoof(SliceDataStorage& storage, const SliceMeshStorage& mesh
     const double minimum_roof_area = mesh.settings.get<double>("minimum_roof_area");
 
     std::vector<SupportLayer>& support_layers = storage.support.supportLayers;
+    std::vector<Shape> roofs_below_model(support_layers.size()); // For each layer, the part of the support roof that is straight below the model that it supports.
     for (LayerIndex layer_idx = static_cast<int>(support_layers.size() - z_distance_top) - 1; layer_idx >= 0; --layer_idx)
     {
         const LayerIndex top_layer_idx_above{
@@ -1963,9 +1962,11 @@ void generateSupportRoof(SliceDataStorage& storage, const SliceMeshStorage& mesh
         {
             mesh_outlines.push_back(mesh.layers[layer_idx_above].getOutlines());
         }
+        mesh_outlines = mesh_outlines.unionPolygons();
         Shape roofs;
         generateSupportInterfaceLayer(global_support_areas_per_layer[layer_idx], mesh_outlines, roof_line_width, roof_outline_offset, minimum_roof_area, roofs);
         support_layers[layer_idx].support_roof.push_back(roofs);
+        roofs_below_model[layer_idx] = roofs.intersection(mesh_outlines);
         if (layer_idx > 0 && layer_idx < support_layers.size() - 1 && support_top_distance % layer_height != 0)
         {
             support_layers[layer_idx].support_fractional_roof.push_back(roofs.difference(support_layers[layer_idx + 1].support_roof));
@@ -1974,18 +1975,21 @@ void generateSupportRoof(SliceDataStorage& storage, const SliceMeshStorage& mesh
     }
 
     // Remove support in between the support roof and the model. Subtracts the roof polygons from the support polygons on the layers above it.
-    for (auto [layer_idx, support_layer] : support_layers | ranges::views::enumerate | ranges::views::drop(1) | ranges::views::drop_last(z_distance_top))
+    // This stops where the model starts, since any support above that stands on top of the model.
+    const coord_t roof_margin = roof_line_width + std::max(coord_t(0), roof_outline_offset); // How far the roof can extend beyond the model that it supports.
+    for (auto [layer_idx, roof_below_model] : roofs_below_model | ranges::views::enumerate | ranges::views::drop(1))
     {
-        if (support_layer.support_roof.empty())
+        const size_t upper = std::min<size_t>(layer_idx + roof_layer_count + z_distance_top + 1, global_support_areas_per_layer.size());
+        for (size_t layer_idx_above = layer_idx; layer_idx_above < upper; ++layer_idx_above)
         {
-            continue;
-        }
-
-        int lower = static_cast<int>(layer_idx);
-        int upper = std::min(static_cast<int>(layer_idx + roof_layer_count + z_distance_top + 5), static_cast<int>(global_support_areas_per_layer.size()) - 1);
-        for (Shape& global_support : global_support_areas_per_layer | ranges::views::slice(lower, upper))
-        {
-            global_support = global_support.difference(support_layer.support_roof);
+            // Do an opening operation, so that no slivers are left over from rounding.
+            roof_below_model = roof_below_model.difference(mesh.layers[layer_idx_above].getOutlines()).offset(-10).offset(10);
+            if (roof_below_model.empty())
+            {
+                break;
+            }
+            Shape& global_support = global_support_areas_per_layer[layer_idx_above];
+            global_support = global_support.difference(support_layers[layer_idx].support_roof.intersection(roof_below_model.offset(roof_margin)));
         }
     }
 }
