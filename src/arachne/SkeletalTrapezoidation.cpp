@@ -2050,13 +2050,9 @@ void SkeletalTrapezoidation::addToolpathSegment(const ExtrusionJunction& from, c
     }
     else if (
         ! force_new_path && types::geometry::shorterThan(generated_toolpaths[inset_idx].back().junctions_.back().p_ - to.p_, 10)
-        && std::abs(generated_toolpaths[inset_idx].back().junctions_.back().w_ - to.w_) < 10 && ! to_is_3way // force new path at 3way intersection
+        && std::abs(generated_toolpaths[inset_idx].back().junctions_.back().w_ - to.w_) < 10 && is_odd && ! to_is_3way // force new path at 3way intersection
     )
     {
-        if (! is_odd)
-        {
-            spdlog::error("Reversing even wall line causes it to be printed CCW instead of CW!");
-        }
         generated_toolpaths[inset_idx].back().junctions_.push_back(from);
     }
     else
