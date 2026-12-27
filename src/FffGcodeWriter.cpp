@@ -1912,7 +1912,6 @@ void FffGcodeWriter::addMeshPartToGCode(
 {
     const Settings& mesh_group_settings = Application::getInstance().current_slice_->scene.current_mesh_group->settings;
     const bool infill_before_walls = mesh.settings.get<bool>("infill_before_walls");
-    bool added_something = false;
 
     const bool end_infill_close_to_seam
         = infill_before_walls && mesh.settings.get<InfillStartEndPreference>("infill_start_end_preference") == InfillStartEndPreference::EndCloseToSeam;
@@ -1932,21 +1931,21 @@ void FffGcodeWriter::addMeshPartToGCode(
         }
 
         infill_added = processInfill(storage, gcode_layer, mesh, extruder_nr, mesh_config, part, near_end_location);
-        added_something = added_something | infill_added;
     }
 
-    added_something |= insets_preprocess_result.has_value()
-                    && endProcessInsets(*insets_preprocess_result, overhang_areas, storage, gcode_layer, mesh, extruder_nr, mesh_config, part, infill_added);
+    const bool walls_added = insets_preprocess_result.has_value()
+                          && endProcessInsets(*insets_preprocess_result, overhang_areas, storage, gcode_layer, mesh, extruder_nr, mesh_config, part, infill_added);
 
     if (! infill_before_walls)
     {
-        added_something = added_something | processInfill(storage, gcode_layer, mesh, extruder_nr, mesh_config, part);
+        infill_added = processInfill(storage, gcode_layer, mesh, extruder_nr, mesh_config, part);
     }
 
-    added_something = added_something | processSkin(storage, gcode_layer, mesh, extruder_nr, mesh_config, part);
+    const bool skin_added = processSkin(storage, gcode_layer, mesh, extruder_nr, mesh_config, part);
 
-    // After a layer part, make sure the nozzle is inside the comb boundary, so we do not retract on the perimeter.
-    if (added_something && (! mesh_group_settings.get<bool>("magic_spiralize") || gcode_layer.getLayerNr() < LayerIndex(mesh.settings.get<size_t>("initial_bottom_layers"))))
+    // Moving inward before retraction can pull the end of a lone outer wall into empty space.
+    const bool has_interior = infill_added || skin_added || (walls_added && part.hasWallAtInsetIndex(1));
+    if (has_interior && (! mesh_group_settings.get<bool>("magic_spiralize") || gcode_layer.getLayerNr() < LayerIndex(mesh.settings.get<size_t>("initial_bottom_layers"))))
     {
         coord_t innermost_wall_line_width = mesh.settings.get<coord_t>((mesh.settings.get<size_t>("wall_line_count") > 1) ? "wall_line_width_x" : "wall_line_width_0");
         if (gcode_layer.getLayerNr() == 0)
