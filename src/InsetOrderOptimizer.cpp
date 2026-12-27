@@ -178,7 +178,7 @@ bool InsetOrderOptimizer::addToLayer(const RetractBeforeOuterWall retract_before
         break;
     }
 
-    for (const PathOrdering<const ExtrusionLine*>& path : path_optimizer_->paths_)
+    for (PathOrdering<const ExtrusionLine*>& path : path_optimizer_->paths_)
     {
         if (path.vertices_->empty())
         {
@@ -195,6 +195,12 @@ bool InsetOrderOptimizer::addToLayer(const RetractBeforeOuterWall retract_before
         const ForceRetract retract_before = is_outer_wall ? force_retract : ForceRetract::Automatic;
         const bool scarf_seam = scarf_seam_ && is_outer_wall;
         const bool smooth_speed = smooth_speed_ && is_outer_wall;
+
+        // A single-bead loop can be stitched in either direction. Print it clockwise from the chosen seam before applying wall alternation.
+        if (is_outer_wall && is_gap_filler && path.is_closed_ && default_config.type == PrintFeatureType::OuterWall)
+        {
+            path.backwards_ = path.getVertexData().orientation();
+        }
 
         const bool revert_inset = alternate_walls && (path.vertices_->inset_idx_ % 2 != 0);
         const bool revert_layer = alternate_walls && (layer_nr_ % 2 != 0);
