@@ -30,6 +30,7 @@ set(TESTS_SRC_SETTINGS
 set(TESTS_SRC_UTILS
         AABBTest
         AABB3DTest
+        AreaSupportTest
         CoordTTest
         IntPointTest
         LinearAlg2DTest
