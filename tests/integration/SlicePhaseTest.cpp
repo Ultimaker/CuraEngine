@@ -9,10 +9,13 @@
 #include "Application.h"
 #include "Mesh.h"
 #include "Slice.h"
+#include "SliceLayer.h"
 #include "Slicer.h"
+#include "layerPart.h"
 #include "types/Coord_t.h"
 #include "types/geometry/Matrix4x3D.h"
 #include "types/geometry/OpenPolyline.h"
+#include "types/geometry/Point3LL.h"
 #include "types/geometry/Polygon.h"
 #include "utils/polygon_utils.h"
 
@@ -133,6 +136,42 @@ TEST_F(SlicePhaseTest, Cube)
                 }
             }
         }
+    }
+}
+
+TEST_F(SlicePhaseTest, SurfaceModeKeepsGapsOpen)
+{
+    Scene& scene = Application::getInstance().current_slice_->scene;
+    scene.settings.add("magic_mesh_surface_mode", "surface");
+    scene.settings.add("meshfix_keep_open_polygons", "true");
+    scene.settings.add("meshfix_union_all", "false");
+    scene.settings.add("meshfix_union_all_remove_holes", "false");
+    scene.settings.add("wall_line_width_0", "0.4");
+
+    // Slice an open wall with gaps above and below the line width and the usual mesh repair tolerance.
+    for (const coord_t gap : { mmToInt(3), mmToInt(0.2), mmToInt(0.008) })
+    {
+        SCOPED_TRACE(gap);
+        const OpenPolyline wall{ { 1000, 0 }, { 1000, 8000 }, { 7000, 8000 }, { 7000, 0 }, { 1000 + gap, 0 } };
+        Mesh mesh(scene.settings);
+        for (size_t i = 1; i < wall.size(); ++i)
+        {
+            const Point3LL start(wall[i - 1]);
+            const Point3LL end(wall[i]);
+            const Point3LL height(0, 0, 1000);
+            mesh.addFace(start, end, end + height);
+            mesh.addFace(start, end + height, start + height);
+        }
+        mesh.finish();
+
+        constexpr bool variable_layer_heights = false;
+        Slicer slicer(&mesh, mmToInt(0.2), 1, variable_layer_heights, nullptr, SlicingTolerance::Middle, mmToInt(0.2));
+        SliceLayer layer;
+        createLayerWithParts(mesh.settings_, layer, &slicer.layers.front());
+
+        EXPECT_TRUE(layer.parts.empty());
+        EXPECT_EQ(layer.open_polylines.size(), 1);
+        EXPECT_EQ(layer.open_polylines.length(), wall.length());
     }
 }
 
