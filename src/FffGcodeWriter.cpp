@@ -142,6 +142,13 @@ void FffGcodeWriter::writeGCode(SliceDataStorage& storage, TimeKeeper& time_keep
 
     setSupportAngles(storage);
 
+    calculateExtruderOrderPerLayer(storage);
+
+    // A cutting mesh can leave outlines above the last printable layer. Keep empty layers between printed ones.
+    while (total_layers > 0 && extruder_order_per_layer.get(total_layers - 1).empty())
+    {
+        --total_layers;
+    }
     gcode.writeLayerCountComment(total_layers);
 
     { // calculate the mesh order for each extruder
@@ -163,7 +170,6 @@ void FffGcodeWriter::writeGCode(SliceDataStorage& storage, TimeKeeper& time_keep
         gcode.writeTravel(p, extruder_settings.get<Velocity>("speed_travel"));
     }
 
-    calculateExtruderOrderPerLayer(storage);
     calculatePrimeLayerPerExtruder(storage);
 
     if (scene.current_mesh_group->settings.get<bool>("magic_spiralize"))
