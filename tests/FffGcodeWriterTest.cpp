@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
+#include <string>
 #include <unordered_set>
 
 #include <scripta/logger.h>
@@ -16,12 +18,15 @@
 #include "Application.h"
 #include "LayerPlan.h"
 #include "Mesh.h"
+#include "MeshGroup.h"
 #include "Settings.h"
 #include "Slice.h"
 #include "SliceDataStorage.h"
 #include "SliceLayerPart.h"
 #include "SliceMeshStorage.h"
 #include "arcus/MockCommunication.h"
+#include "progress/Progress.h"
+#include "types/geometry/Matrix4x3D.h"
 #include "types/geometry/OpenPolyline.h"
 #include "types/geometry/Polygon.h"
 #include "utils/linear_alg_2d.h"
@@ -32,6 +37,64 @@ namespace curaengine
 using namespace types::geometry;
 using namespace types;
 using namespace utils;
+
+static void loadDefaultSettings(Settings& settings)
+{
+    std::ifstream file(std::filesystem::path(__FILE__).parent_path() / "test_default_settings.txt");
+    ASSERT_TRUE(file);
+    std::string line;
+    while (std::getline(file, line))
+    {
+        const size_t separator = line.find('=');
+        settings.add(line.substr(0, separator), line.substr(separator + 1));
+    }
+}
+
+TEST(FffGcodeWriterTest, CuttingMeshDoesNotExtendPrintAboveLastExtrusion)
+{
+    Application& application = Application::getInstance();
+    progress::Progress::init();
+    application.startThreadPool();
+    application.current_slice_ = std::make_shared<Slice>(1);
+    Scene& scene = application.current_slice_->scene;
+    ASSERT_NO_FATAL_FAILURE(loadDefaultSettings(scene.settings));
+    scene.settings.add("adhesion_type", "none");
+    scene.settings.add("layer_height_0", "0.2");
+    scene.settings.add("layer_height", "0.2");
+    scene.extruders.emplace_back(0, &scene.settings);
+
+    // Erase the upper half of a 10 mm cube with a second cube shifted up by 5 mm.
+    MeshGroup& group = scene.mesh_groups.front();
+    const std::filesystem::path cube = std::filesystem::path(__FILE__).parent_path() / "integration/resources/cube.stl";
+    ASSERT_TRUE(loadMeshIntoMeshGroup(&group, cube, Matrix4x3D{}, scene.extruders.front().settings_));
+    ASSERT_TRUE(loadMeshIntoMeshGroup(&group, cube, Matrix4x3D{}, scene.extruders.front().settings_));
+    Mesh& cutter = group.meshes.back();
+    cutter.translate(Point3LL(0, 0, mmToInt(5)));
+    cutter.settings_.add("cutting_mesh", "true");
+    cutter.settings_.add("extruder_nr", "0");
+    cutter.settings_.add("wall_line_count", "0");
+    cutter.settings_.add("top_layers", "0");
+    cutter.settings_.add("bottom_layers", "0");
+    cutter.settings_.add("infill_line_distance", "0");
+
+    std::string gcode;
+    const auto communication = std::make_shared<testing::NiceMock<MockCommunication>>();
+    ON_CALL(*communication, sendGCodePart)
+        .WillByDefault(
+            [&gcode](const std::string& part)
+            {
+                gcode += part;
+            });
+    application.communication_ = communication;
+    application.current_slice_->compute();
+    application.communication_.reset();
+    application.current_slice_.reset();
+
+    EXPECT_NE(gcode.find(";LAYER_COUNT:25\n"), std::string::npos);
+    EXPECT_NE(gcode.find(";LAYER:24\n"), std::string::npos);
+    EXPECT_EQ(gcode.find(";LAYER:25\n"), std::string::npos);
+}
+
 /*!
  * Fixture that provides a basis for testing wall computation.
  */
@@ -70,17 +133,7 @@ public:
         // Define all settings in the mesh group. The extruder train and model settings will fall back on that then.
         settings = &Application::getInstance().current_slice_->scene.settings;
 
-        const auto path = std::filesystem::path(__FILE__).parent_path().append("test_default_settings.txt").string();
-        std::ifstream file(path);
-
-        std::string line;
-        while (std::getline(file, line))
-        {
-            size_t pos = line.find('=');
-            std::string key = line.substr(0, pos);
-            std::string value = line.substr(pos + 1);
-            settings->add(key, value);
-        }
+        loadDefaultSettings(*settings);
 
         settings->add("infill_line_distance", "10");
         settings->add("retraction_combing_avoid_distance", "0");
