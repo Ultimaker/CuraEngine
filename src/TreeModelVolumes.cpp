@@ -47,8 +47,8 @@ TreeModelVolumes::TreeModelVolumes(
     min_offset_per_step_{ min_offset_per_step }
     , progress_multiplier_{ progress_multiplier }
     , progress_offset_{ progress_offset }
-    , machine_border_{ calculateMachineBorderCollision(storage.getMachineBorder()) }
-    , machine_area_{ storage.getMachineBorder() }
+    , machine_area_{ storage.getSupportBorder() }
+    , machine_border_{ calculateMachineBorderCollision(machine_area_) }
 {
     anti_overhang_ = std::vector<Shape>(storage.support.supportLayers.size(), Shape());
     std::unordered_map<size_t, size_t> mesh_to_layeroutline_idx;
@@ -1290,7 +1290,7 @@ const std::optional<std::reference_wrapper<const Shape>> TreeModelVolumes::getAr
     }
 }
 
-Shape TreeModelVolumes::calculateMachineBorderCollision(const Shape&& machine_border)
+Shape TreeModelVolumes::calculateMachineBorderCollision(const Shape& machine_border)
 {
     Shape machine_volume_border = machine_border.offset(mmToInt(1000.0)); // Put a border of 1 meter around the print volume so that we don't collide.
     machine_volume_border = machine_volume_border.difference(machine_border); // Subtract the actual volume from the collision area.

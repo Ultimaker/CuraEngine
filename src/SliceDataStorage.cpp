@@ -16,6 +16,7 @@
 #include "types/BuildPlateShape.h"
 #include "types/EPlatformAdhesion.h"
 #include "types/ESurfaceMode.h"
+#include "types/Ratio.h"
 #include "types/geometry/OpenPolyline.h"
 #include "utils/polygon_utils.h"
 #include "utils/raft.h"
@@ -452,7 +453,8 @@ Shape SliceDataStorage::getMachineBorder(int checking_extruder_nr) const
     disallowed_all_extruders = disallowed_all_extruders.processEvenOdd(ClipperLib::pftNonZero); // prevent overlapping disallowed areas from XORing
 
     Shape border_all_extruders = border; // each extruders border areas must be limited to the global border, which is the union of all extruders borders
-    if (mesh_group_settings.has("nozzle_offsetting_for_disallowed_areas") && mesh_group_settings.get<bool>("nozzle_offsetting_for_disallowed_areas"))
+    constexpr bool parent_lookup = true; // the front-end sends this as a global setting, so the mesh group itself doesn't contain it
+    if (mesh_group_settings.has("nozzle_offsetting_for_disallowed_areas", parent_lookup) && mesh_group_settings.get<bool>("nozzle_offsetting_for_disallowed_areas"))
     {
         for (size_t extruder_nr = 0; extruder_nr < extruder_is_used.size(); extruder_nr++)
         {
@@ -480,6 +482,27 @@ Shape SliceDataStorage::getMachineBorder(int checking_extruder_nr) const
 
     border = border_all_extruders.difference(disallowed_all_extruders);
     return border;
+}
+
+Shape SliceDataStorage::getDraftShieldBorder() const
+{
+    // The writer uses the first extruder's skirt/brim configuration and reuses the same path on every layer.
+    const auto& scene = Application::getInstance().current_slice_->scene;
+    const Settings& settings = scene.extruders.front().settings_;
+    const coord_t line_width = settings.get<coord_t>("skirt_brim_line_width");
+    const auto adhesion = scene.current_mesh_group->settings.get<EPlatformAdhesion>("adhesion_type");
+    const coord_t initial_width = adhesion == EPlatformAdhesion::Raft ? line_width : line_width * settings.get<Ratio>("initial_layer_line_width_factor");
+    return getMachineBorder().offset(-((std::max(line_width, initial_width) + 1) / 2));
+}
+
+Shape SliceDataStorage::getSupportBorder() const
+{
+    const Settings& settings = Application::getInstance().current_slice_->scene.current_mesh_group->settings;
+    if (! settings.get<bool>("draft_shield_enabled"))
+    {
+        return getMachineBorder();
+    }
+    return getDraftShieldBorder().offset(-settings.get<coord_t>("draft_shield_dist"));
 }
 
 Shape SliceDataStorage::getRawMachineBorder() const

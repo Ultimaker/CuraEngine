@@ -125,6 +125,12 @@ public:
      */
     types::geometry::Shape getMachineBorder(int extruder_nr = -1) const;
 
+    //! Printable area for the centre of the draft shield line.
+    types::geometry::Shape getDraftShieldBorder() const;
+
+    //! Printable area for support, leaving room for the draft shield when enabled.
+    types::geometry::Shape getSupportBorder() const;
+
     /*!
      * @return The raw outer build plate shape without any disallowed area
      */

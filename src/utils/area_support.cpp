@@ -761,6 +761,10 @@ Shape join(const SliceDataStorage& storage, const Shape& supportLayer_up, Shape&
             break;
         }
         machine_volume_border = machine_volume_border.offset(-adhesion_size);
+        if (mesh_group_settings.get<bool>("draft_shield_enabled"))
+        {
+            machine_volume_border = machine_volume_border.intersection(storage.getSupportBorder());
+        }
 
         const coord_t conical_smallest_breadth = infill_settings.get<coord_t>("support_conical_min_width");
         Shape insetted = supportLayer_up.offset(-conical_smallest_breadth / 2);
