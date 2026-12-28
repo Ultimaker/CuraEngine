@@ -2033,7 +2033,9 @@ bool FffGcodeWriter::processMultiLayerInfill(
             size_t density_factor = 2 << density_idx; // == pow(2, density_idx + 1)
             coord_t infill_line_distance_here = infill_line_distance * density_factor; // the highest density infill combines with the next to create a grid with density_factor 1
             coord_t infill_shift = infill_line_distance_here / 2;
-            if (density_idx == part.infill_area_per_combine_per_density.size() - 1 || infill_pattern == EFillMethod::Cross || infill_pattern == EFillMethod::Cross3D)
+            // Connected density regions are disjoint, so each must include its own sparse lines.
+            if (zig_zaggify_infill || density_idx == part.infill_area_per_combine_per_density.size() - 1 || infill_pattern == EFillMethod::Cross
+                || infill_pattern == EFillMethod::Cross3D)
             {
                 infill_line_distance_here /= 2;
             }
@@ -2297,8 +2299,9 @@ bool FffGcodeWriter::processSingleLayerInfill(
          >>>>>>>>"""""""""""""""""
          */
 
-        // All of that doesn't hold for the Cross patterns; they should just always be multiplied by 2.
-        if (density_idx == part.infill_area_per_combine_per_density.size() - 1 || pattern == EFillMethod::Cross || pattern == EFillMethod::Cross3D)
+        // generateGradualInfill separates connected regions to avoid overlapping connectors.
+        // Each region needs both the sparse lines and the intermediate lines at the same shift.
+        if (zig_zaggify_infill || density_idx == last_idx || pattern == EFillMethod::Cross || pattern == EFillMethod::Cross3D)
         {
             /* the least dense infill should fill up all remaining gaps
              :       |       :       |       :       |       :       |       :  > furthest from top
