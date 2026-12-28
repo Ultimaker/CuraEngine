@@ -16,6 +16,7 @@
 #include "types/BuildPlateShape.h"
 #include "types/EPlatformAdhesion.h"
 #include "types/ESurfaceMode.h"
+#include "types/Ratio.h"
 #include "types/geometry/OpenPolyline.h"
 #include "utils/polygon_utils.h"
 #include "utils/raft.h"
@@ -481,6 +482,27 @@ Shape SliceDataStorage::getMachineBorder(int checking_extruder_nr) const
 
     border = border_all_extruders.difference(disallowed_all_extruders);
     return border;
+}
+
+Shape SliceDataStorage::getDraftShieldBorder() const
+{
+    // The writer uses the first extruder's skirt/brim configuration and reuses the same path on every layer.
+    const auto& scene = Application::getInstance().current_slice_->scene;
+    const Settings& settings = scene.extruders.front().settings_;
+    const coord_t line_width = settings.get<coord_t>("skirt_brim_line_width");
+    const auto adhesion = scene.current_mesh_group->settings.get<EPlatformAdhesion>("adhesion_type");
+    const coord_t initial_width = adhesion == EPlatformAdhesion::Raft ? line_width : line_width * settings.get<Ratio>("initial_layer_line_width_factor");
+    return getMachineBorder().offset(-((std::max(line_width, initial_width) + 1) / 2));
+}
+
+Shape SliceDataStorage::getSupportBorder() const
+{
+    const Settings& settings = Application::getInstance().current_slice_->scene.current_mesh_group->settings;
+    if (! settings.get<bool>("draft_shield_enabled"))
+    {
+        return getMachineBorder();
+    }
+    return getDraftShieldBorder().offset(-settings.get<coord_t>("draft_shield_dist"));
 }
 
 Shape SliceDataStorage::getRawMachineBorder() const

@@ -1068,6 +1068,9 @@ void FffPolygonGenerator::processDraftShield(SliceDataStorage& storage)
         maximum_deviation = std::min(maximum_deviation, extruder.settings_.get<coord_t>("meshfix_maximum_deviation"));
     }
     storage.draft_protection_shield = Simplify(maximum_resolution, maximum_deviation, 0).polygon(storage.draft_protection_shield);
+
+    // The convex hull can bridge a disallowed area even if every support fits. Keep only the outer shield loops.
+    draft_shield = draft_shield.intersection(storage.getDraftShieldBorder()).getOutsidePolygons();
     if (storage.prime_tower_)
     {
         coord_t max_line_width = 0;

@@ -366,7 +366,7 @@ private:
      */
     types::LayerIndex getMaxCalculatedLayer(types::coord_t radius, const std::unordered_map<RadiusLayerPair, types::geometry::Shape>& map) const;
 
-    static types::geometry::Shape calculateMachineBorderCollision(const types::geometry::Shape&& machine_border);
+    static types::geometry::Shape calculateMachineBorderCollision(const types::geometry::Shape& machine_border);
 
     /*!
      * \brief The maximum distance that the center point of a tree branch may move in consecutive layers if it has to avoid the model.
@@ -442,16 +442,9 @@ private:
      */
     types::coord_t increase_until_radius_;
 
-    /*!
-     * \brief Shape representing the limits of the printable area of the
-     * machine
-     */
-    types::geometry::Shape machine_border_;
-
-    /*!
-     * \brief Shape representing the printable area of the machine
-     */
+    //! Usable area for tree support and the corresponding collision region.
     types::geometry::Shape machine_area_;
+    types::geometry::Shape machine_border_;
 
     /*!
      * \brief Storage for layer outlines and the corresponding settings of the meshes grouped by meshes with identical setting.
