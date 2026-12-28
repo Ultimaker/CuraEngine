@@ -585,7 +585,10 @@ void FffGcodeWriter::processNextMeshGroupCode(const SliceDataStorage& storage)
 {
     const Application& application = Application::getInstance();
     const Settings& settings = application.current_slice_->scene.extruders[gcode.getExtruderNr()].settings_;
-    application.communication_->sendCurrentPosition(gcode.getPositionXY());
+
+    // The clearance moves belong to the next object's first layer and start at the previous nozzle height.
+    application.communication_->setLayerForSend(-LayerIndex(raft::getTotalExtraLayers()));
+    application.communication_->sendCurrentPosition(gcode.getPosition());
 
     const auto acceleration_enabled = settings.get<bool>("acceleration_enabled");
     const auto acceleration_travel_enabled = settings.get<bool>("acceleration_travel_enabled");

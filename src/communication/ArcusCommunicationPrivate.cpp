@@ -39,21 +39,20 @@ ArcusCommunication::Private::Private()
 
 std::shared_ptr<::cura::proto::LayerOptimized> ArcusCommunication::Private::getOptimizedLayerById(LayerIndex::value_type layer_nr)
 {
-    layer_nr += optimized_layers.current_layer_offset;
-    std::unordered_map<int, std::shared_ptr<::cura::proto::LayerOptimized>>::iterator find_result = optimized_layers.slice_data.find(layer_nr);
+    if (object_count > 1)
+    {
+        // Layers arrive in print order, but each object restarts numbering and may skip indices above its raft.
+        const auto [it, inserted] = optimized_layers.current_layer_ids.try_emplace(layer_nr, optimized_layers.slice_data.size());
+        layer_nr = it->second;
+    }
 
-    if (find_result != optimized_layers.slice_data.end()) // Load layer from the cache.
+    auto& layer = optimized_layers.slice_data[layer_nr];
+    if (! layer)
     {
-        return find_result->second;
-    }
-    else // Not in the cache yet. Create an empty layer.
-    {
-        std::shared_ptr<::cura::proto::LayerOptimized> layer = std::make_shared<::cura::proto::LayerOptimized>();
+        layer = std::make_shared<::cura::proto::LayerOptimized>();
         layer->set_id(layer_nr);
-        optimized_layers.current_layer_count++;
-        optimized_layers.slice_data[layer_nr] = layer;
-        return layer;
     }
+    return layer;
 }
 
 void ArcusCommunication::Private::readGlobalSettingsMessage(const ::cura::proto::SettingList& global_settings_message)
