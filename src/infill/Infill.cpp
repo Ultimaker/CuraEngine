@@ -8,7 +8,9 @@
 #include <numbers>
 #include <unordered_set>
 
+#include <range/v3/algorithm/minmax.hpp>
 #include <range/v3/numeric/accumulate.hpp>
+#include <range/v3/view/transform.hpp>
 #include <scripta/logger.h>
 #include <spdlog/spdlog.h>
 
@@ -763,10 +765,17 @@ void Infill::generateLinearBasedInfill(
     coord_t skin_line_count = 0;
     if (skin_expansion_ && hasParallelSides(transformed_outline[0], boundary))
     {
-        // Count lines across the unexpanded skin, but intersect them with the expanded outline for anchoring.
-        // Place scanline zero at the first line so both sides share the remainder equally.
-        const coord_t width = boundary.width() - 2 * skin_expansion_.value();
+        // Round the projected span once. Rounding each wall's position first can change the count at half a pitch when the island moves.
+        const auto project_x = [&rotation_matrix, origin = outline[0].front()](const Point2LL& point)
+        {
+            const Point2LL delta = point - origin;
+            return delta.X * rotation_matrix.matrix[0] + delta.Y * rotation_matrix.matrix[1];
+        };
+        const auto [left, right] = ranges::minmax(outline[0] | ranges::views::transform(project_x));
+        const coord_t width = std::llrint(right - left) - 2 * skin_expansion_.value();
         skin_line_count = std::max<coord_t>(1, round_divide_signed(width, line_distance));
+
+        // Center the lines in the expanded outline so their ends still anchor to the walls.
         shift = boundary.min_.X + (boundary.width() - (skin_line_count - 1) * line_distance) / 2;
     }
     else if (shift < 0)

@@ -15,6 +15,7 @@
 #include "Slicer.h"
 #include "types/Coord_t.h"
 #include "types/geometry/OpenPolyline.h"
+#include "types/geometry/PointMatrix.h"
 
 // #define TEST_INFILL_SVG_OUTPUT
 #ifdef TEST_INFILL_SVG_OUTPUT
@@ -310,6 +311,44 @@ TEST(SkinLines, CenterBetweenParallelWalls)
             EXPECT_NEAR(filled.min_.X - bounds.min_.X, bounds.max_.X - filled.max_.X, tolerance);
             EXPECT_EQ(filled.width(), (line_count - 1) * line_width);
             EXPECT_NEAR(filled.height(), AABB(outline).height() - 2 * static_cast<coord_t>(wall_count) * line_width, tolerance);
+        }
+    }
+}
+
+TEST(SkinLines, TranslationPreservesLineCount)
+{
+    constexpr coord_t line_width = 400;
+    Settings settings;
+    settings.add("skin_overlap_mm", "0");
+
+    struct Case
+    {
+        coord_t width;
+        double angle;
+        coord_t line_count;
+    };
+    // An exact fit leaves half a line on each side. At 20.5 pitches, rounding the two rotated walls separately can lose a line.
+    for (const auto& [width, angle, line_count] : { Case{ 8000, 0, 20 }, Case{ 8200, 45, 21 }, Case{ 8200, 135, 21 } })
+    {
+        const coord_t half = width / 2;
+        for (const coord_t x : { 0, 200, 300 })
+        {
+            SCOPED_TRACE(fmt::format("width={}, angle={}, x={}", width, angle, x));
+            Shape outline(AABB({ -half, -half }, { half, half }).toPolygon());
+            outline.applyMatrix(PointMatrix(-angle));
+            outline.translate({ x, 0 });
+            Infill infill(EFillMethod::Lines, false, false, outline, line_width, line_width, infill_overlap, infill_multiplier, angle, z, shift, max_resolution, max_deviation);
+            std::vector<VariableWidthLines> paths;
+            Shape polygons;
+            OpenLinesSet lines;
+            infill.generate(paths, polygons, lines, settings, 0, SectionType::Skin);
+
+            ASSERT_EQ(lines.size(), line_count);
+            lines.translate({ -x, 0 });
+            lines.applyMatrix(PointMatrix(angle));
+            const AABB filled(lines);
+            EXPECT_NEAR(filled.min_.X, -filled.max_.X, epsilon);
+            EXPECT_NEAR(filled.width(), (line_count - 1) * line_width, epsilon);
         }
     }
 }
