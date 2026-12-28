@@ -3,9 +3,14 @@
 
 #include "SliceDataStorage.h"
 
+#include <algorithm>
+#include <iterator>
 #include <numbers>
+#include <unordered_set>
 
+#include <range/v3/algorithm/all_of.hpp>
 #include <range/v3/algorithm/count.hpp>
+#include <range/v3/view/join.hpp>
 #include <spdlog/spdlog.h>
 
 #include "Application.h"
@@ -54,6 +59,60 @@ SliceDataStorage::SliceDataStorage()
 SliceDataStorage::~SliceDataStorage()
 {
     delete prime_tower_;
+}
+
+std::vector<size_t> SliceDataStorage::getMeshOrderForLayer(const std::vector<size_t>& travel_order, const size_t extruder_nr, const LayerIndex layer_nr) const
+{
+    auto order = travel_order;
+    for (const size_t modifier_index : travel_order)
+    {
+        const SliceMeshStorage& modifier = *meshes[modifier_index];
+        if (modifier.isModelMesh() || layer_nr < 0 || layer_nr >= LayerIndex(modifier.layers.size()) || modifier.settings.get<coord_t>("infill_line_distance") <= 0
+            || modifier.settings.get<ExtruderTrain&>("infill_extruder_nr").extruder_nr_ != extruder_nr)
+        {
+            continue;
+        }
+
+        std::unordered_set<size_t> walls_first;
+        std::unordered_set<size_t> infill_first;
+        for (const SliceLayerPart& part : modifier.layers[layer_nr].parts)
+        {
+            // A later modifier or combined infill may have taken all the infill from this part.
+            const auto infill_areas = part.infill_area_per_combine_per_density | ranges::views::join;
+            if (! part.infill_model_index || (part.infill_wall_toolpaths.empty() && ranges::all_of(infill_areas, &Shape::empty)))
+            {
+                continue;
+            }
+            const size_t model_index = *part.infill_model_index;
+            const Settings& settings = meshes[model_index]->settings;
+            const size_t wall_count = settings.get<size_t>("wall_line_count");
+            if ((wall_count > 0 && settings.get<ExtruderTrain&>("wall_0_extruder_nr").extruder_nr_ == extruder_nr)
+                || ((wall_count > 1 || settings.get<bool>("alternate_extra_perimeter")) && settings.get<ExtruderTrain&>("wall_x_extruder_nr").extruder_nr_ == extruder_nr))
+            {
+                (settings.get<bool>("infill_before_walls") ? infill_first : walls_first).insert(model_index);
+            }
+        }
+
+        if (infill_first.empty() && walls_first.empty())
+        {
+            continue;
+        }
+
+        // Move only models on the wrong side of this modifier. A model always crosses
+        // modifiers in the same direction, so earlier constraints remain satisfied.
+        const auto position = std::find(order.begin(), order.end(), modifier_index);
+        const auto can_stay_before = [&infill_first](const size_t index)
+        {
+            return ! infill_first.contains(index);
+        };
+        const auto must_move_before = [&walls_first](const size_t index)
+        {
+            return walls_first.contains(index);
+        };
+        const auto after_modifier = std::stable_partition(order.begin(), std::next(position), can_stay_before);
+        std::stable_partition(std::prev(after_modifier), order.end(), must_move_before);
+    }
+    return order;
 }
 
 Shape SliceDataStorage::getLayerOutlines(

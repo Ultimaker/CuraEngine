@@ -1320,8 +1320,8 @@ FffGcodeWriter::ProcessLayerResult FffGcodeWriter::processLayer(const SliceDataS
         }
         if (layer_nr >= 0)
         {
-            const std::vector<size_t>& mesh_order = mesh_order_per_extruder[extruder_nr];
-            for (size_t mesh_idx : mesh_order)
+            const auto mesh_order = storage.getMeshOrderForLayer(mesh_order_per_extruder[extruder_nr], extruder_nr, layer_nr);
+            for (const size_t mesh_idx : mesh_order)
             {
                 const std::shared_ptr<SliceMeshStorage>& mesh = storage.meshes[mesh_idx];
                 gcode_layer.setMesh(mesh);

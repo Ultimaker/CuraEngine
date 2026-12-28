@@ -67,6 +67,9 @@ public:
 
     ~SliceDataStorage();
 
+    //! Adjust the travel order only where modifier infill and the walls of its model share an extruder.
+    std::vector<size_t> getMeshOrderForLayer(const std::vector<size_t>& travel_order, size_t extruder_nr, types::LayerIndex layer_nr) const;
+
     /*!
      * Get all outlines within a given layer.
      *

@@ -44,6 +44,9 @@ public:
      */
     types::geometry::Shape infill_area;
 
+    //! Original model whose infill this modifier part replaces, including through overlapping modifiers.
+    std::optional<size_t> infill_model_index;
+
     /*!
      * The areas which need to be filled with sparse (0-99%) infill.
      * Like SliceLayerPart::outline, this class member is not used to actually determine the feature area,
