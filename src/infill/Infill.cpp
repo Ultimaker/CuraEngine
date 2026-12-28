@@ -8,7 +8,9 @@
 #include <numbers>
 #include <unordered_set>
 
+#include <range/v3/algorithm/minmax.hpp>
 #include <range/v3/numeric/accumulate.hpp>
+#include <range/v3/view/transform.hpp>
 #include <scripta/logger.h>
 #include <spdlog/spdlog.h>
 
@@ -109,6 +111,14 @@ void Infill::generate(
     if (outer_contour_.empty())
     {
         return;
+    }
+
+    skin_expansion_.reset();
+    if (section_type == SectionType::Skin && pattern_ == EFillMethod::Lines && ! zig_zaggify_)
+    {
+        // With skin walls, the outer wall takes up the overlap and the lines fill the entire inner contour.
+        // Without walls, only positive overlap extends the line ends beyond the skin.
+        skin_expansion_ = wall_thickness_ > 0 ? 0 : std::max<coord_t>(0, settings.get<coord_t>("skin_overlap_mm"));
     }
 
     inner_contour_ = generateWallToolPaths(toolpaths, outer_contour_, wall_thickness_, infill_line_width_, settings, layer_idx, section_type, wall_generator);
@@ -691,6 +701,24 @@ void Infill::generateZigZagInfill(
     generateLinearBasedInfill(outline, result, line_distance, rotation_matrix, zigzag_processor, connected_zigzags_, shift, crossings_on_line);
 }
 
+// In scanline coordinates the lines run along Y. A vertex at an extremum alone is not a parallel wall.
+static bool hasParallelSides(const Polygon& outline, const AABB& bounds)
+{
+    bool left = false;
+    bool right = false;
+    for (auto it = outline.beginSegments(); it != outline.endSegments(); ++it)
+    {
+        const auto [start, end] = *it;
+        left |= types::fuzzy_equal(start.X, bounds.min_.X) && types::fuzzy_equal(end.X, bounds.min_.X);
+        right |= types::fuzzy_equal(start.X, bounds.max_.X) && types::fuzzy_equal(end.X, bounds.max_.X);
+        if (left && right)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 /*
  * algorithm:
  * 1. for each line segment of each polygon:
@@ -732,8 +760,25 @@ void Infill::generateLinearBasedInfill(
     Shape transformed_outline = outline; // Make a copy. We'll be rotating this outline to make intersections always horizontal, for better performance.
     transformed_outline.applyMatrix(rotation_matrix);
 
+    const AABB boundary(transformed_outline);
     coord_t shift = extra_shift + this->shift_;
-    if (shift < 0)
+    coord_t skin_line_count = 0;
+    if (skin_expansion_ && hasParallelSides(transformed_outline[0], boundary))
+    {
+        // Round the projected span once. Rounding each wall's position first can change the count at half a pitch when the island moves.
+        const auto project_x = [&rotation_matrix, origin = outline[0].front()](const Point2LL& point)
+        {
+            const Point2LL delta = point - origin;
+            return delta.X * rotation_matrix.matrix[0] + delta.Y * rotation_matrix.matrix[1];
+        };
+        const auto [left, right] = ranges::minmax(outline[0] | ranges::views::transform(project_x));
+        const coord_t width = std::llrint(right - left) - 2 * skin_expansion_.value();
+        skin_line_count = std::max<coord_t>(1, round_divide_signed(width, line_distance));
+
+        // Center the lines in the expanded outline so their ends still anchor to the walls.
+        shift = boundary.min_.X + (boundary.width() - (skin_line_count - 1) * line_distance) / 2;
+    }
+    else if (shift < 0)
     {
         shift = line_distance - (-shift) % line_distance;
     }
@@ -741,8 +786,6 @@ void Infill::generateLinearBasedInfill(
     {
         shift = shift % line_distance;
     }
-
-    AABB boundary(transformed_outline);
 
     int scanline_min_idx = computeScanSegmentIdx(boundary.min_.X - shift, line_distance);
     int line_count = computeScanSegmentIdx(boundary.max_.X - shift, line_distance) + 1 - scanline_min_idx;
@@ -822,6 +865,10 @@ void Infill::generateLinearBasedInfill(
 
             for (int scanline_idx = scanline_idx0; scanline_idx != scanline_idx1 + direction; scanline_idx += direction)
             {
+                if (skin_line_count && (scanline_idx < 0 || scanline_idx >= skin_line_count))
+                {
+                    continue;
+                }
                 const int x = scanline_idx * line_distance + shift;
                 const int y = p1.Y + (p0.Y - p1.Y) * (x - p1.X) / (p0.X - p1.X);
                 assert(scanline_idx - scanline_min_idx >= 0 && scanline_idx - scanline_min_idx < int(cut_list.size()) && "reading infill cutlist index out of bounds!");

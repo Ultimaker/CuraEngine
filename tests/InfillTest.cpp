@@ -15,6 +15,7 @@
 #include "Slicer.h"
 #include "types/Coord_t.h"
 #include "types/geometry/OpenPolyline.h"
+#include "types/geometry/PointMatrix.h"
 
 // #define TEST_INFILL_SVG_OUTPUT
 #ifdef TEST_INFILL_SVG_OUTPUT
@@ -245,6 +246,111 @@ std::vector<InfillTestParameters> generateInfillTests()
     }
 
     return parameters_list;
+}
+
+TEST(SkinLines, CenterBetweenParallelWalls)
+{
+    constexpr coord_t line_width = 400;
+    constexpr coord_t width = 8360;
+    Settings settings;
+    settings.add("fill_outline_gaps", "false");
+    settings.add("min_wall_line_width", "0.34");
+    settings.add("wall_line_width_0", "0.4");
+    settings.add("meshfix_maximum_resolution", "0.01");
+    settings.add("meshfix_maximum_deviation", "0.005");
+    settings.add("meshfix_maximum_extrusion_area_deviation", "50000");
+    settings.add("meshfix_fluid_motion_enabled", "false");
+    settings.add("small_skin_width", "0.8");
+
+    struct Case
+    {
+        const char* skin_outline_count;
+        const char* overlap;
+        coord_t line_count;
+    };
+    // At 0.24 mm overlap one skin wall leaves 8.04 mm for 20 lines. Subtracting overlap again would leave only 19.
+    for (const auto& [skin_outline_count, overlap, line_count] :
+         { Case{ "0", "0.08", 21 }, Case{ "0", "0.32", 21 }, Case{ "0", "-0.2", 20 }, Case{ "1", "0.08", 19 }, Case{ "1", "0.24", 20 }, Case{ "2", "0.08", 17 } })
+    {
+        settings.add("skin_outline_count", skin_outline_count);
+        settings.add("skin_overlap_mm", overlap);
+        const size_t wall_count = settings.get<size_t>("skin_outline_count");
+        const coord_t tolerance = wall_count > 0 ? epsilon : 0;
+        for (const coord_t left : { -2100, 0, 300 })
+        {
+            SCOPED_TRACE(fmt::format("walls={}, overlap={}, left={}", wall_count, overlap, left));
+            // The writer receives the offset skin area and generates its walls before filling the remaining island.
+            const AABB bounds({ left, 0 }, { left + width, width });
+            const Shape outline = Shape(bounds.toPolygon()).offset(settings.get<coord_t>("skin_overlap_mm"));
+            Infill infill(
+                EFillMethod::Lines,
+                false,
+                false,
+                outline,
+                line_width,
+                line_width,
+                infill_overlap,
+                infill_multiplier,
+                fill_angle,
+                z,
+                shift,
+                max_resolution,
+                max_deviation,
+                wall_count,
+                settings.get<coord_t>("small_skin_width"),
+                Point2LL(),
+                true);
+            std::vector<VariableWidthLines> paths;
+            Shape polygons;
+            OpenLinesSet lines;
+            infill.generate(paths, polygons, lines, settings, 0, SectionType::Skin);
+
+            EXPECT_EQ(paths.size(), wall_count);
+            ASSERT_EQ(lines.size(), line_count);
+            const AABB filled(lines);
+            EXPECT_NEAR(filled.min_.X - bounds.min_.X, bounds.max_.X - filled.max_.X, tolerance);
+            EXPECT_EQ(filled.width(), (line_count - 1) * line_width);
+            EXPECT_NEAR(filled.height(), AABB(outline).height() - 2 * static_cast<coord_t>(wall_count) * line_width, tolerance);
+        }
+    }
+}
+
+TEST(SkinLines, TranslationPreservesLineCount)
+{
+    constexpr coord_t line_width = 400;
+    Settings settings;
+    settings.add("skin_overlap_mm", "0");
+
+    struct Case
+    {
+        coord_t width;
+        double angle;
+        coord_t line_count;
+    };
+    // An exact fit leaves half a line on each side. At 20.5 pitches, rounding the two rotated walls separately can lose a line.
+    for (const auto& [width, angle, line_count] : { Case{ 8000, 0, 20 }, Case{ 8200, 45, 21 }, Case{ 8200, 135, 21 } })
+    {
+        const coord_t half = width / 2;
+        for (const coord_t x : { 0, 200, 300 })
+        {
+            SCOPED_TRACE(fmt::format("width={}, angle={}, x={}", width, angle, x));
+            Shape outline(AABB({ -half, -half }, { half, half }).toPolygon());
+            outline.applyMatrix(PointMatrix(-angle));
+            outline.translate({ x, 0 });
+            Infill infill(EFillMethod::Lines, false, false, outline, line_width, line_width, infill_overlap, infill_multiplier, angle, z, shift, max_resolution, max_deviation);
+            std::vector<VariableWidthLines> paths;
+            Shape polygons;
+            OpenLinesSet lines;
+            infill.generate(paths, polygons, lines, settings, 0, SectionType::Skin);
+
+            ASSERT_EQ(lines.size(), line_count);
+            lines.translate({ -x, 0 });
+            lines.applyMatrix(PointMatrix(angle));
+            const AABB filled(lines);
+            EXPECT_NEAR(filled.min_.X, -filled.max_.X, epsilon);
+            EXPECT_NEAR(filled.width(), (line_count - 1) * line_width, epsilon);
+        }
+    }
 }
 
 class InfillTest : public testing::TestWithParam<InfillTestParameters>
