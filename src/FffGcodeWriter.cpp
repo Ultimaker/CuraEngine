@@ -1830,14 +1830,22 @@ void FffGcodeWriter::addMeshLayerToGCode_meshSurfaceMode(const SliceMeshStorage&
         smooth_speed,
         layer->texture_data_provider_);
 
-    addMeshOpenPolyLinesToGCode(mesh, mesh_config, gcode_layer);
+    // Use the seam hint to choose the first endpoint without splitting an open wall.
+    const auto open_line_start = z_seam_config.type_ == EZSeamType::UserSpecified ? std::optional{ z_seam_config.pos_ } : std::nullopt;
+    addMeshOpenPolyLinesToGCode(mesh, mesh_config, gcode_layer, open_line_start);
 }
 
-void FffGcodeWriter::addMeshOpenPolyLinesToGCode(const SliceMeshStorage& mesh, const MeshPathConfigs& mesh_config, LayerPlan& gcode_layer) const
+void FffGcodeWriter::addMeshOpenPolyLinesToGCode(
+    const SliceMeshStorage& mesh,
+    const MeshPathConfigs& mesh_config,
+    LayerPlan& gcode_layer,
+    const std::optional<Point2LL>& near_start_location) const
 {
-    const SliceLayer* layer = &mesh.layers[gcode_layer.getLayerNr()];
-
-    gcode_layer.addLinesByOptimizer(layer->open_polylines, mesh_config.inset0_config, SpaceFillType::PolyLines);
+    const auto& open_polylines = mesh.layers[gcode_layer.getLayerNr()].open_polylines;
+    constexpr bool enable_travel_optimization = false;
+    constexpr coord_t wipe_dist = 0;
+    constexpr Ratio flow_ratio = 1.0_r;
+    gcode_layer.addLinesByOptimizer(open_polylines, mesh_config.inset0_config, SpaceFillType::PolyLines, enable_travel_optimization, wipe_dist, flow_ratio, near_start_location);
 }
 
 void FffGcodeWriter::addMeshLayerToGCode(
