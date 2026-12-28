@@ -250,32 +250,67 @@ std::vector<InfillTestParameters> generateInfillTests()
 TEST(SkinLines, CenterBetweenParallelWalls)
 {
     constexpr coord_t line_width = 400;
-    // Skin overlap has already resized the 8.36 mm region before line generation.
+    constexpr coord_t width = 8360;
+    Settings settings;
+    settings.add("fill_outline_gaps", "false");
+    settings.add("min_wall_line_width", "0.34");
+    settings.add("wall_line_width_0", "0.4");
+    settings.add("meshfix_maximum_resolution", "0.01");
+    settings.add("meshfix_maximum_deviation", "0.005");
+    settings.add("meshfix_maximum_extrusion_area_deviation", "50000");
+    settings.add("meshfix_fluid_motion_enabled", "false");
+    settings.add("small_skin_width", "0.8");
+
     struct Case
     {
-        coord_t left;
-        coord_t width;
+        const char* skin_outline_count;
         const char* overlap;
         coord_t line_count;
     };
-    for (const auto& [left, width, overlap, line_count] :
-         { Case{ -2100, 8520, "0.08", 21 }, Case{ 0, 8520, "0.08", 21 }, Case{ 300, 9000, "0.32", 21 }, Case{ 300, 7960, "-0.2", 20 } })
+    // At 0.24 mm overlap one skin wall leaves 8.04 mm for 20 lines. Subtracting overlap again would leave only 19.
+    for (const auto& [skin_outline_count, overlap, line_count] :
+         { Case{ "0", "0.08", 21 }, Case{ "0", "0.32", 21 }, Case{ "0", "-0.2", 20 }, Case{ "1", "0.08", 19 }, Case{ "1", "0.24", 20 }, Case{ "2", "0.08", 17 } })
     {
-        Settings settings;
+        settings.add("skin_outline_count", skin_outline_count);
         settings.add("skin_overlap_mm", overlap);
-        const AABB bounds({ left, 0 }, { left + width, width });
-        const Shape outline(bounds.toPolygon());
-        Infill infill(EFillMethod::Lines, false, false, outline, line_width, line_width, infill_overlap, infill_multiplier, fill_angle, z, shift, max_resolution, max_deviation);
-        std::vector<VariableWidthLines> paths;
-        Shape polygons;
-        OpenLinesSet lines;
-        infill.generate(paths, polygons, lines, settings, 0, SectionType::Skin);
+        const size_t wall_count = settings.get<size_t>("skin_outline_count");
+        const coord_t tolerance = wall_count > 0 ? epsilon : 0;
+        for (const coord_t left : { -2100, 0, 300 })
+        {
+            SCOPED_TRACE(fmt::format("walls={}, overlap={}, left={}", wall_count, overlap, left));
+            // The writer receives the offset skin area and generates its walls before filling the remaining island.
+            const AABB bounds({ left, 0 }, { left + width, width });
+            const Shape outline = Shape(bounds.toPolygon()).offset(settings.get<coord_t>("skin_overlap_mm"));
+            Infill infill(
+                EFillMethod::Lines,
+                false,
+                false,
+                outline,
+                line_width,
+                line_width,
+                infill_overlap,
+                infill_multiplier,
+                fill_angle,
+                z,
+                shift,
+                max_resolution,
+                max_deviation,
+                wall_count,
+                settings.get<coord_t>("small_skin_width"),
+                Point2LL(),
+                true);
+            std::vector<VariableWidthLines> paths;
+            Shape polygons;
+            OpenLinesSet lines;
+            infill.generate(paths, polygons, lines, settings, 0, SectionType::Skin);
 
-        ASSERT_EQ(lines.size(), line_count);
-        const AABB filled(lines);
-        EXPECT_EQ(filled.min_.X - bounds.min_.X, bounds.max_.X - filled.max_.X);
-        EXPECT_EQ(filled.width(), (line_count - 1) * line_width);
-        EXPECT_EQ(filled.height(), bounds.height());
+            EXPECT_EQ(paths.size(), wall_count);
+            ASSERT_EQ(lines.size(), line_count);
+            const AABB filled(lines);
+            EXPECT_NEAR(filled.min_.X - bounds.min_.X, bounds.max_.X - filled.max_.X, tolerance);
+            EXPECT_EQ(filled.width(), (line_count - 1) * line_width);
+            EXPECT_NEAR(filled.height(), AABB(outline).height() - 2 * static_cast<coord_t>(wall_count) * line_width, tolerance);
+        }
     }
 }
 

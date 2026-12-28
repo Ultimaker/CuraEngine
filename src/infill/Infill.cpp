@@ -112,10 +112,11 @@ void Infill::generate(
     }
 
     skin_expansion_.reset();
-    if (section_type == SectionType::Skin && pattern_ == EFillMethod::Lines && ! zig_zaggify_ && wall_thickness_ == 0)
+    if (section_type == SectionType::Skin && pattern_ == EFillMethod::Lines && ! zig_zaggify_)
     {
-        // Negative overlap has already reduced the space available for lines.
-        skin_expansion_ = std::max<coord_t>(0, settings.get<coord_t>("skin_overlap_mm"));
+        // With skin walls, the outer wall takes up the overlap and the lines fill the entire inner contour.
+        // Without walls, only positive overlap extends the line ends beyond the skin.
+        skin_expansion_ = wall_thickness_ > 0 ? 0 : std::max<coord_t>(0, settings.get<coord_t>("skin_overlap_mm"));
     }
 
     inner_contour_ = generateWallToolPaths(toolpaths, outer_contour_, wall_thickness_, infill_line_width_, settings, layer_idx, section_type, wall_generator);
