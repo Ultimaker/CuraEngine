@@ -247,6 +247,38 @@ std::vector<InfillTestParameters> generateInfillTests()
     return parameters_list;
 }
 
+TEST(SkinLines, CenterBetweenParallelWalls)
+{
+    constexpr coord_t line_width = 400;
+    // Skin overlap has already resized the 8.36 mm region before line generation.
+    struct Case
+    {
+        coord_t left;
+        coord_t width;
+        const char* overlap;
+        coord_t line_count;
+    };
+    for (const auto& [left, width, overlap, line_count] :
+         { Case{ -2100, 8520, "0.08", 21 }, Case{ 0, 8520, "0.08", 21 }, Case{ 300, 9000, "0.32", 21 }, Case{ 300, 7960, "-0.2", 20 } })
+    {
+        Settings settings;
+        settings.add("skin_overlap_mm", overlap);
+        const AABB bounds({ left, 0 }, { left + width, width });
+        const Shape outline(bounds.toPolygon());
+        Infill infill(EFillMethod::Lines, false, false, outline, line_width, line_width, infill_overlap, infill_multiplier, fill_angle, z, shift, max_resolution, max_deviation);
+        std::vector<VariableWidthLines> paths;
+        Shape polygons;
+        OpenLinesSet lines;
+        infill.generate(paths, polygons, lines, settings, 0, SectionType::Skin);
+
+        ASSERT_EQ(lines.size(), line_count);
+        const AABB filled(lines);
+        EXPECT_EQ(filled.min_.X - bounds.min_.X, bounds.max_.X - filled.max_.X);
+        EXPECT_EQ(filled.width(), (line_count - 1) * line_width);
+        EXPECT_EQ(filled.height(), bounds.height());
+    }
+}
+
 class InfillTest : public testing::TestWithParam<InfillTestParameters>
 {
 };

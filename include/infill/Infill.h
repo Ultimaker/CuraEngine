@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "Settings.h"
 #include "WallToolPathGenerator.h"
 #include "infill/ZigzagConnectorProcessor.h"
@@ -43,6 +45,7 @@ class Infill
     types::coord_t infill_line_width_{}; //!< The line width of the infill lines to generate
     types::coord_t line_distance_{}; //!< The distance between two infill lines / polygons
     types::coord_t infill_overlap_{}; //!< The distance by which to overlap the inner infill pattern with the infill walls
+    std::optional<types::coord_t> skin_expansion_; //!< Extension already applied to the outline for the ends of straight skin lines
     size_t infill_multiplier_{}; //!< the number of infill lines next to each other
     types::AngleDegrees fill_angle_{}; //!< for linear infill types: the angle of the infill lines (or the angle of the grid)
     types::coord_t z_{}; //!< height of the layer for which we generate infill
