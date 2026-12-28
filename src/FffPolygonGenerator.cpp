@@ -6,6 +6,7 @@
 #include <fstream>
 #include <map>
 #include <numeric>
+#include <utility>
 
 #include <spdlog/spdlog.h>
 
@@ -609,7 +610,7 @@ void FffPolygonGenerator::processInfillMesh(SliceDataStorage& storage, const siz
             layer.parts.clear();
         }
 
-        std::vector<SingleShape> new_parts;
+        std::vector<std::pair<SingleShape, size_t>> new_parts;
         OpenLinesSet new_polylines;
 
         for (const size_t other_mesh_idx : mesh_order)
@@ -636,19 +637,20 @@ void FffPolygonGenerator::processInfillMesh(SliceDataStorage& storage, const siz
                         { // early out
                             continue;
                         }
+                        const size_t model_index = other_part.infill_model_index.value_or(other_mesh_idx);
                         Shape new_outline = part.outline.intersection(other_part.getOwnInfillArea());
                         if (new_outline.size() == 1)
                         { // we don't have to call splitIntoParts, because a single polygon can only be a single part
                             SingleShape outline_part_here;
                             outline_part_here.push_back(new_outline[0]);
-                            new_parts.push_back(outline_part_here);
+                            new_parts.emplace_back(std::move(outline_part_here), model_index);
                         }
                         else if (new_outline.size() > 1)
                         { // we don't know whether it's a multitude of parts because of newly introduced holes, or because the polygon has been split up
                             std::vector<SingleShape> new_parts_here = new_outline.splitIntoParts();
                             for (SingleShape& new_part_here : new_parts_here)
                             {
-                                new_parts.push_back(new_part_here);
+                                new_parts.emplace_back(std::move(new_part_here), model_index);
                             }
                         }
                         // change the infill area of the non-infill mesh which is to be filled with e.g. lines
@@ -672,15 +674,16 @@ void FffPolygonGenerator::processInfillMesh(SliceDataStorage& storage, const siz
         }
 
         layer.parts.clear();
-        for (SingleShape& part : new_parts)
+        for (auto& [part, model_index] : new_parts)
         {
             if (part.empty())
             {
                 continue;
             }
             layer.parts.emplace_back();
-            layer.parts.back().outline = part;
+            layer.parts.back().infill_model_index = model_index;
             layer.parts.back().boundaryBox.calculate(part);
+            layer.parts.back().outline = std::move(part);
         }
 
         if (mesh.settings.get<ESurfaceMode>("magic_mesh_surface_mode") != ESurfaceMode::Normal)

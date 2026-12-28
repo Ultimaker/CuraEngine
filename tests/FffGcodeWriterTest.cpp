@@ -104,6 +104,44 @@ public:
     }
 };
 
+// Reuse the writer fixture without enabling its unrelated surface test.
+using InfillMeshOrderTest = DISABLED_FffGcodeWriterTest;
+
+TEST_F(InfillMeshOrderTest, SharedModifierRespectsEachModelsWallOrder)
+{
+    std::unique_ptr<SliceDataStorage> storage(setUpStorage());
+    settings->add("infill_before_walls", "true");
+    Mesh first(*settings);
+    Mesh second(*settings);
+    Mesh modifier(*settings);
+    modifier.settings_.add("infill_mesh", "true");
+    for (Mesh* mesh : { &first, &second, &modifier })
+    {
+        storage->meshes.push_back(std::make_shared<SliceMeshStorage>(mesh, 2));
+    }
+
+    auto& parts = storage->meshes[2]->layers[0].parts;
+    for (size_t model_index : { 0, 1 })
+    {
+        SliceLayerPart& part = parts.emplace_back();
+        part.infill_model_index = model_index;
+        part.infill_area_per_combine_per_density = { { outer_square } };
+    }
+
+    const std::vector<size_t> travel_order{ 0, 2, 1 };
+    EXPECT_THAT(storage->getMeshOrderForLayer(travel_order, 0, 0), testing::ElementsAre(2, 0, 1));
+    EXPECT_EQ(storage->getMeshOrderForLayer(travel_order, 0, 1), travel_order);
+    EXPECT_EQ(storage->getMeshOrderForLayer(travel_order, 1, 0), travel_order);
+
+    second.settings_.add("infill_before_walls", "false");
+    EXPECT_THAT(storage->getMeshOrderForLayer(travel_order, 0, 0), testing::ElementsAre(1, 2, 0));
+    first.settings_.add("infill_before_walls", "false");
+    EXPECT_THAT(storage->getMeshOrderForLayer(travel_order, 0, 0), testing::ElementsAre(0, 1, 2));
+
+    parts.back().infill_area_per_combine_per_density = { { Shape{} } };
+    EXPECT_EQ(storage->getMeshOrderForLayer(travel_order, 0, 0), travel_order);
+}
+
 TEST_F(DISABLED_FffGcodeWriterTest, SurfaceGetsExtraInfillLinesUnderIt)
 {
     // SETUP
