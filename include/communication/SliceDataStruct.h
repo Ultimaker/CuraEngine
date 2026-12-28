@@ -7,6 +7,8 @@
 #include <memory>
 #include <unordered_map>
 
+#include "types/LayerIndex.h"
+
 namespace curaengine::communication
 {
 
@@ -21,24 +23,11 @@ class SliceDataStruct
     SliceDataStruct& operator=(const SliceDataStruct&) = delete;
 
 public:
-    /*
-     * \brief Creates a new, empty structure with slice data.
-     */
-    SliceDataStruct()
-        : sliced_objects(0)
-        , current_layer_count(0)
-        , current_layer_offset(0)
-    {
-    }
+    SliceDataStruct() = default;
 
-    size_t sliced_objects; //!< The number of sliced objects for this sliced object list.
+    size_t sliced_objects{ 0 }; //!< The number of sliced objects for this sliced object list.
 
-    size_t current_layer_count; //!< Number of layers for which data has been buffered in slice_data so far.
-    size_t current_layer_offset; //!< Offset to add to layer number for the current slice object when slicing one at a time.
-
-    /*
-     * The slice data itself, which can be of any type.
-     */
+    std::unordered_map<types::LayerIndex::value_type, int> current_layer_ids; //!< Local layer numbers to preview IDs for the current object.
     std::unordered_map<int, std::shared_ptr<T>> slice_data;
 };
 

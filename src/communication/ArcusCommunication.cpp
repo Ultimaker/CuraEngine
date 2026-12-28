@@ -389,13 +389,13 @@ void ArcusCommunication::sendOptimizedLayerData()
     path_compiler->flushPathSegments(); // Make sure the last path segment has been flushed from the compiler.
 
     SliceDataStruct<::cura::proto::LayerOptimized>& data = private_data->optimized_layers;
+    data.current_layer_ids.clear();
     data.sliced_objects++;
-    data.current_layer_offset = data.current_layer_count;
     if (data.sliced_objects < private_data->object_count) // Nothing to send.
     {
         return;
     }
-    spdlog::info("Sending {} layers.", data.current_layer_count);
+    spdlog::info("Sending {} layers.", data.slice_data.size());
 
     for (const auto& entry : data.slice_data) // Note: This is in no particular order!
     {
@@ -403,8 +403,6 @@ void ArcusCommunication::sendOptimizedLayerData()
         private_data->socket->sendMessage(entry.second); // Send the actual layers.
     }
     data.sliced_objects = 0;
-    data.current_layer_count = 0;
-    data.current_layer_offset = 0;
     data.slice_data.clear();
 }
 

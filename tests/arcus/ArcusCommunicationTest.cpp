@@ -1,6 +1,7 @@
 // Copyright (c) 2026 UltiMaker
 // CuraEngine is released under the terms of the AGPLv3 or higher.
 
+#include <array>
 #include <google/protobuf/message.h>
 #include <memory>
 #include <numbers>
@@ -86,6 +87,11 @@ public:
         test_shapes.push_back(test_convex_shape);
     }
 
+    void setObjectCount(const size_t count)
+    {
+        ac->private_data->object_count = count;
+    }
+
     void TearDown() override
     {
         delete ac;
@@ -136,9 +142,35 @@ TEST_F(ArcusCommunicationTest, SendLayerComplete)
     EXPECT_EQ(static_cast<float>(layer_thickness), message->thickness());
 }
 
+TEST_F(ArcusCommunicationTest, SequentialObjectsHaveDistinctRaftLayers)
+{
+    setObjectCount(2);
+    // Both objects have a raft at -2, an unprinted air gap at -1 and a model starting at 0.
+    ac->sendLayerComplete(-2, 300, 300);
+    ac->sendLayerComplete(0, 700, 200);
+    ac->sendLayerComplete(1, 900, 200);
+    ac->sendOptimizedLayerData();
+    EXPECT_TRUE(socket->sent_messages.empty());
+
+    ac->sendLayerComplete(-2, 300, 300);
+    ac->sendLayerComplete(0, 700, 200);
+    ac->sendOptimizedLayerData();
+
+    constexpr std::array expected_heights{ 300.0f, 700.0f, 900.0f, 300.0f, 700.0f };
+    ASSERT_EQ(socket->sent_messages.size(), expected_heights.size());
+    std::array<float, expected_heights.size()> heights{};
+    for (const auto& message : socket->sent_messages)
+    {
+        const auto* layer = dynamic_cast<const ::cura::proto::LayerOptimized*>(message.get());
+        ASSERT_NE(layer, nullptr);
+        heights.at(layer->id()) = layer->height();
+    }
+    EXPECT_EQ(heights, expected_heights);
+}
+
 TEST_F(ArcusCommunicationTest, SendProgress)
 {
-    ac->private_data->object_count = 2; // If there are two objects, all progress should get halved.
+    setObjectCount(2); // If there are two objects, all progress should get halved.
 
     ac->sendProgress(10);
     ASSERT_EQ(size_t(1), socket->sent_messages.size());
