@@ -8,7 +8,11 @@
 
 #include "Application.h"
 #include "Mesh.h"
+#include "SkinInfillAreaComputation.h"
 #include "Slice.h"
+#include "SliceLayer.h"
+#include "SliceLayerPart.h"
+#include "SliceMeshStorage.h"
 #include "Slicer.h"
 #include "types/Coord_t.h"
 #include "types/geometry/Matrix4x3D.h"
@@ -75,6 +79,56 @@ class SlicePhaseTest : public testing::Test
         Application::getInstance().current_slice_->scene.extruders.push_back(ExtruderTrain(0, &scene.settings));
     }
 };
+
+TEST_F(SlicePhaseTest, RotatedBridgeKeepsInfillAtTheEnds)
+{
+    auto& settings = Application::getInstance().current_slice_->scene.settings;
+    settings.add("machine_width", "200");
+    settings.add("machine_depth", "200");
+    settings.add("machine_height", "200");
+    settings.add("machine_center_is_zero", "false");
+    settings.add("machine_shape", "rectangular");
+    settings.add("bottom_layers", "1");
+    settings.add("initial_bottom_layers", "1");
+    settings.add("top_layers", "0");
+    settings.add("skin_line_width", "0.4");
+    settings.add("skin_no_small_gaps_heuristic", "false");
+    settings.add("min_infill_area", "0");
+    settings.add("top_skin_preshrink", "0");
+    settings.add("bottom_skin_preshrink", "0");
+    settings.add("top_skin_expand_distance", "0");
+    settings.add("bottom_skin_expand_distance", "0");
+    settings.add("min_skin_width_for_expansion", "0");
+    settings.add("roofing_layer_count", "0");
+    settings.add("flooring_layer_count", "0");
+    settings.add("skin_overlap_mm", "0");
+    settings.add("roofing_expansion", "0");
+    settings.add("top_bottom_skin_merge_distance", "0");
+
+    Mesh mesh(settings);
+    SliceMeshStorage storage(&mesh, 2);
+    for (const coord_t x : { 0, 90000 })
+    {
+        auto& foot = storage.layers[0].parts.emplace_back();
+        foot.boundaryBox = AABB({ x, 0 }, { x + 10000, 15000 });
+        foot.outline.push_back(foot.boundaryBox.toPolygon());
+    }
+
+    // This 0.6 mm wide infill strip must survive over both feet. Clipping its angled sides at
+    // the feet rounds the intersections to whole micrometres, leaving a sliver along the span.
+    auto& span = storage.layers[1].parts.emplace_back();
+    span.inner_area.push_back(Polygon({ { 0, 0 }, { 100000, 10001 }, { 99940, 10601 }, { -60, 600 } }, false));
+    span.boundaryBox = AABB(span.inner_area);
+    SkinInfillAreaComputation(LayerIndex(1), storage, true).generateSkinsAndInfill();
+
+    ASSERT_EQ(span.skin_parts.size(), 1);
+    EXPECT_TRUE(span.skin_parts.front().outline.inside({ 50000, 5300 }));
+    EXPECT_TRUE(span.infill_area.inside({ 5000, 800 }));
+    EXPECT_TRUE(span.infill_area.inside({ 95000, 9800 }));
+    const Shape middle(AABB({ 15000, 0 }, { 85000, 15000 }).toPolygon());
+    constexpr coord_t infill_overlap = 120;
+    EXPECT_TRUE(span.infill_area.offset(infill_overlap).intersection(middle).empty());
+}
 
 TEST_F(SlicePhaseTest, Cube)
 {

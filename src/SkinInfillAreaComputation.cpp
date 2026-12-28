@@ -167,6 +167,12 @@ void SkinInfillAreaComputation::generateSkinAndInfillAreas(SliceLayerPart& part)
     if (process_infill_)
     { // process infill when infill density > 0
         // or when other infill meshes want to modify this infill
+        // Rounding where skin meets an angled wall can leave a sliver connecting two infill areas.
+        // Infill overlap would widen it into printable lines across an otherwise solid skin.
+        if (! skin.empty() && ! part.infill_area.empty())
+        {
+            part.infill_area = polygon_utils::getWideAreas(part.infill_area, epsilon);
+        }
         generateInfill(part);
     }
 
