@@ -490,7 +490,7 @@ std::tuple<Shape, AngleDegrees> makeBridgeOverInfillPrintable(
     const Shape& infill_contour,
     const Shape& infill_below_skin_area,
     const SliceMeshStorage& mesh,
-    const LayerPlan* completed_layer_plan_below,
+    const std::function<MixedLinesSet()>& get_infill_lines_below,
     const unsigned layer_nr)
 {
     if (layer_nr == 0 || infill_below_skin_area.empty())
@@ -518,7 +518,7 @@ std::tuple<Shape, AngleDegrees> makeBridgeOverInfillPrintable(
 
     // We will expand the bridging area following the lines direction
     const AngleDegrees expansion_angle = bridge_angle + 90;
-    const MixedLinesSet infill_lines_below = completed_layer_plan_below->getGeneratedInfillLines(&mesh);
+    const MixedLinesSet infill_lines_below = get_infill_lines_below();
 
     // Rotate all the infill lines below so that they are in a space where the under skin area should be expanded horizontally
     const PointMatrix matrix(expansion_angle);
@@ -557,6 +557,24 @@ std::tuple<Shape, AngleDegrees> makeBridgeOverInfillPrintable(
     transformed_expanded_infill_below_skin_area = transformed_expanded_infill_below_skin_area.offset(epsilon).offset(-epsilon).intersection(infill_contour);
 
     return { transformed_expanded_infill_below_skin_area, bridge_angle };
+}
+
+std::tuple<Shape, AngleDegrees> makeBridgeOverInfillPrintable(
+    const Shape& infill_contour,
+    const Shape& infill_below_skin_area,
+    const SliceMeshStorage& mesh,
+    const LayerPlan* completed_layer_plan_below,
+    const unsigned layer_nr)
+{
+    return makeBridgeOverInfillPrintable(
+        infill_contour,
+        infill_below_skin_area,
+        mesh,
+        [completed_layer_plan_below, &mesh]()
+        {
+            return completed_layer_plan_below ? completed_layer_plan_below->getGeneratedInfillLines(&mesh) : MixedLinesSet();
+        },
+        layer_nr);
 }
 
 } // namespace curaengine::bridge

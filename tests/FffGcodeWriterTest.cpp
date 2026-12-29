@@ -17,11 +17,14 @@
 #include "LayerPlan.h"
 #include "Mesh.h"
 #include "Settings.h"
+#include "SkinPart.h"
 #include "Slice.h"
 #include "SliceDataStorage.h"
+#include "SliceLayer.h"
 #include "SliceLayerPart.h"
 #include "SliceMeshStorage.h"
 #include "arcus/MockCommunication.h"
+#include "bridge/bridge.h"
 #include "types/geometry/OpenPolyline.h"
 #include "types/geometry/Polygon.h"
 #include "utils/linear_alg_2d.h"
@@ -205,6 +208,51 @@ TEST_F(DISABLED_FffGcodeWriterTest, SurfaceGetsExtraInfillLinesUnderIt)
     if (checkPointIsPassed({ mmToInt(29), mmToInt(45) }, mmToInt(0.3)))
         ctr++;
     EXPECT_LE(ctr, 3) << "Selected points in the middle of the square should not be supported by sparse infill";
+}
+
+TEST(BridgeOverInfillTest, LazyCallbackSkippedWhenCoveredBySkinBelow)
+{
+    Application::getInstance().current_slice_ = std::make_shared<Slice>(1);
+    Settings& settings = Application::getInstance().current_slice_->scene.settings;
+    const auto path = std::filesystem::path(__FILE__).parent_path().append("test_default_settings.txt").string();
+    std::ifstream file(path);
+    std::string line;
+    while (std::getline(file, line))
+    {
+        const size_t pos = line.find('=');
+        settings.add(line.substr(0, pos), line.substr(pos + 1));
+    }
+    Mesh mesh_obj(settings);
+    SliceMeshStorage mesh(&mesh_obj, 2);
+
+    Shape square;
+    square.emplace_back();
+    square.back().emplace_back(0, 0);
+    square.back().emplace_back(mmToInt(10), 0);
+    square.back().emplace_back(mmToInt(10), mmToInt(10));
+    square.back().emplace_back(0, mmToInt(10));
+
+    SliceLayerPart part_below;
+    SkinPart skin_below;
+    skin_below.outline.push_back(square);
+    part_below.skin_parts.push_back(std::move(skin_below));
+    mesh.layers[0].parts.push_back(std::move(part_below));
+
+    bool callback_invoked = false;
+    const auto [expanded, angle] = bridge::makeBridgeOverInfillPrintable(
+        square,
+        square,
+        mesh,
+        [&callback_invoked]() -> MixedLinesSet
+        {
+            callback_invoked = true;
+            return {};
+        },
+        1);
+
+    EXPECT_FALSE(callback_invoked);
+    EXPECT_TRUE(expanded.empty());
+    (void)angle;
 }
 
 } // namespace curaengine

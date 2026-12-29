@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <tuple>
 
 #include "types/Coord_t.h"
+#include "types/geometry/MixedLinesSet.h"
 #include "types/geometry/Point2LL.h"
 
 namespace curaengine::types::geometry
@@ -64,6 +66,23 @@ std::optional<types::AngleDegrees> bridgeAngle(
     const unsigned bridge_layer,
     const SupportLayer* support_layer,
     types::geometry::Shape& bridging_area);
+
+/*!
+ * @brief Make sure the bridging above infill (below skin) is properly printable by expanding the area below the skin so that the bridging would always provide anchoring points
+ *        from the infill lines below
+ * @param infill_contour The complete outer contour of the infill
+ * @param infill_below_skin_area The infill area that should be printed as bridging
+ * @param mesh The mesh being printed
+ * @param get_infill_lines_below Callback invoked only when unsupported areas remain, returning the infill lines generated on layer_nr - 1 for \p mesh
+ * @param layer_nr The current layer number
+ * @return A new shape containing the expanded infill below skin area, and the angle to be used to generate bridging in this area
+ */
+std::tuple<types::geometry::Shape, types::AngleDegrees> makeBridgeOverInfillPrintable(
+    const types::geometry::Shape& infill_contour,
+    const types::geometry::Shape& infill_below_skin_area,
+    const SliceMeshStorage& mesh,
+    const std::function<types::geometry::MixedLinesSet()>& get_infill_lines_below,
+    const unsigned layer_nr);
 
 /*!
  * @brief Make sure the bridging above infill (below skin) is properly printable by expanding the area below the skin so that the bridging would always provide anchoring points
