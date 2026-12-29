@@ -80,6 +80,128 @@ const FffGcodeWriter::RoofingFlooringSettingsNames FffGcodeWriter::flooring_sett
 const FffGcodeWriter::RoofingFlooringSettingsNames FffGcodeWriter::skin_settings_names
     = { .extruder_nr = "top_bottom_extruder_nr", .pattern_0 = "top_bottom_pattern_0", .pattern_x = "top_bottom_pattern", .monotonic = "skin_monotonic" };
 
+void FffGcodeWriter::CompletedInfillLinesStore::reset(const size_t total_layers)
+{
+    slots_.clear();
+    slots_.reserve(total_layers);
+    for (size_t i = 0; i < total_layers; ++i)
+    {
+        slots_.push_back(std::make_unique<Slot>());
+    }
+}
+
+void FffGcodeWriter::CompletedInfillLinesStore::clear()
+{
+    slots_.clear();
+}
+
+void FffGcodeWriter::CompletedInfillLinesStore::publishMesh(const LayerIndex layer_nr, const SliceMeshStorage* mesh, MixedLinesSet infill_lines)
+{
+    if (layer_nr < 0 || static_cast<size_t>(layer_nr) >= slots_.size())
+    {
+        return;
+    }
+    Slot& slot = *slots_[static_cast<size_t>(layer_nr)];
+    {
+        std::lock_guard lock(slot.mutex);
+        slot.mesh_infill_lines[mesh] = std::move(infill_lines);
+    }
+    slot.cv.notify_all();
+}
+
+void FffGcodeWriter::CompletedInfillLinesStore::markLayerComplete(const LayerIndex layer_nr)
+{
+    if (layer_nr < 0 || static_cast<size_t>(layer_nr) >= slots_.size())
+    {
+        return;
+    }
+    Slot& slot = *slots_[static_cast<size_t>(layer_nr)];
+    {
+        std::lock_guard lock(slot.mutex);
+        slot.layer_complete = true;
+    }
+    slot.cv.notify_all();
+}
+
+MixedLinesSet FffGcodeWriter::CompletedInfillLinesStore::waitAndGet(const LayerIndex layer_nr, const SliceMeshStorage* mesh) const
+{
+    if (layer_nr < 0 || static_cast<size_t>(layer_nr) >= slots_.size())
+    {
+        return {};
+    }
+    const Slot& slot = *slots_[static_cast<size_t>(layer_nr)];
+    std::unique_lock lock(slot.mutex);
+    slot.cv.wait(
+        lock,
+        [&slot, mesh]()
+        {
+            return slot.layer_complete || slot.mesh_infill_lines.find(mesh) != slot.mesh_infill_lines.end();
+        });
+    const auto it = slot.mesh_infill_lines.find(mesh);
+    if (it != slot.mesh_infill_lines.end())
+    {
+        return it->second;
+    }
+    return {};
+}
+
+void FffGcodeWriter::CompletedInfillLinesStore::release(const LayerIndex layer_nr)
+{
+    if (layer_nr < 0 || static_cast<size_t>(layer_nr) >= slots_.size())
+    {
+        return;
+    }
+    Slot& slot = *slots_[static_cast<size_t>(layer_nr)];
+    std::lock_guard lock(slot.mutex);
+    slot.mesh_infill_lines.clear();
+}
+
+namespace
+{
+
+void releaseSliceLayerGeometry(SliceLayer& layer)
+{
+    std::vector<SliceLayerPart>().swap(layer.parts);
+    layer.open_polylines = OpenLinesSet();
+    layer.top_surface.areas = Shape();
+    layer.bottom_surface = Shape();
+    layer.texture_data_provider_.reset();
+}
+
+void releaseSupportLayerGeometry(SupportLayer& support_layer)
+{
+    std::vector<SupportInfillPart>().swap(support_layer.support_infill_parts);
+    support_layer.support_bottom = Shape();
+    support_layer.support_roof = Shape();
+    support_layer.support_fractional_roof = Shape();
+    support_layer.support_mesh_drop_down = Shape();
+    support_layer.support_mesh = Shape();
+    support_layer.anti_overhang = Shape();
+    support_layer.force_overhang = Shape();
+    support_layer.base = MixedLinesSet();
+}
+
+bool partHasAnyInfillArea(const SliceLayerPart& part)
+{
+    if (! part.infill_area.empty() || ! part.infill_wall_toolpaths.empty())
+    {
+        return true;
+    }
+    for (const auto& per_combine : part.infill_area_per_combine_per_density)
+    {
+        for (const Shape& area : per_combine)
+        {
+            if (! area.empty())
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 FffGcodeWriter::FffGcodeWriter()
     : max_object_height(0)
     , layer_plan_buffer(gcode)
@@ -188,6 +310,42 @@ void FffGcodeWriter::writeGCode(SliceDataStorage& storage, TimeKeeper& time_keep
         }
     }
 
+    // Compute safe lookback distances before releasing already-consumed SliceLayer / SupportLayer geometry.
+    // LayerPlanBuffer keeps up to 5 layers (buffer_size_ = 5), and producers look back at flooring layers,
+    // up to 3 bridge layers, and support_top_distance layers.
+    constexpr size_t min_layer_plan_buffer_lookback = 6;
+    size_t max_mesh_lookback = min_layer_plan_buffer_lookback;
+    coord_t min_layer_thickness = std::max(coord_t(1), scene.current_mesh_group->settings.get<coord_t>("layer_height"));
+    for (const std::shared_ptr<SliceMeshStorage>& mesh_ptr : storage.meshes)
+    {
+        max_mesh_lookback = std::max(max_mesh_lookback, mesh_ptr->settings.get<size_t>("flooring_layer_count") + 2);
+        for (const SliceLayer& layer : mesh_ptr->layers)
+        {
+            if (layer.thickness > 0)
+            {
+                min_layer_thickness = std::min(min_layer_thickness, layer.thickness);
+            }
+        }
+    }
+    size_t max_support_lookback = min_layer_plan_buffer_lookback;
+    for (const std::shared_ptr<SliceMeshStorage>& mesh_ptr : storage.meshes)
+    {
+        const coord_t z_distance_top = mesh_ptr->settings.get<coord_t>("support_top_distance");
+        const size_t z_distance_top_layers = (z_distance_top > 0) ? (static_cast<size_t>(z_distance_top / min_layer_thickness) + 1) : 1;
+        max_support_lookback = std::max(max_support_lookback, z_distance_top_layers + 4);
+    }
+
+    completed_infill_lines_.reset(total_layers);
+    struct InfillLinesStoreGuard
+    {
+        CompletedInfillLinesStore& store;
+        ~InfillLinesStoreGuard()
+        {
+            store.clear();
+        }
+    } infill_store_guard{ completed_infill_lines_ };
+
+    constexpr size_t max_pending_layers_per_worker = 1;
     utils::run_multiple_producers_ordered_consumer(
         process_layer_starting_layer_nr,
         total_layers,
@@ -195,13 +353,47 @@ void FffGcodeWriter::writeGCode(SliceDataStorage& storage, TimeKeeper& time_keep
         {
             return std::make_optional(processLayer(storage, layer_nr, total_layers));
         },
-        [this, total_layers](std::optional<ProcessLayerResult> result_opt)
+        [this, &storage, total_layers, max_mesh_lookback, max_support_lookback](std::optional<ProcessLayerResult> result_opt)
         {
             const ProcessLayerResult& result = result_opt.value();
-            Progress::messageProgressLayer(result.layer_plan->getLayerNr(), total_layers, result.time_keeper);
+            const LayerIndex consumed_layer_nr = result.layer_plan->getLayerNr();
+            Progress::messageProgressLayer(consumed_layer_nr, total_layers, result.time_keeper);
             layer_plan_buffer.handle(*result.layer_plan, gcode);
             print_info_.updateWithLayer(result.layer_plan);
-        });
+
+            // Release infill lines of consumed_layer_nr - 1: every remaining producer has layer_nr >= consumed_layer_nr + 1
+            // and only reads layer_nr - 1 >= consumed_layer_nr.
+            if (consumed_layer_nr >= 1)
+            {
+                completed_infill_lines_.release(consumed_layer_nr - 1);
+            }
+
+            // Release heavy SliceLayer / SupportLayer geometry outside any active producer or LayerPlanBuffer lookback.
+            if (consumed_layer_nr >= static_cast<LayerIndex>(max_mesh_lookback))
+            {
+                const size_t release_idx = static_cast<size_t>(consumed_layer_nr) - max_mesh_lookback;
+                for (std::shared_ptr<SliceMeshStorage>& mesh_ptr : storage.meshes)
+                {
+                    if (release_idx < mesh_ptr->layers.size())
+                    {
+                        releaseSliceLayerGeometry(mesh_ptr->layers[release_idx]);
+                    }
+                }
+                if (release_idx < storage.spiralize_wall_outlines.size())
+                {
+                    storage.spiralize_wall_outlines[release_idx] = nullptr;
+                }
+            }
+            if (consumed_layer_nr >= static_cast<LayerIndex>(max_support_lookback))
+            {
+                const size_t release_idx = static_cast<size_t>(consumed_layer_nr) - max_support_lookback;
+                if (release_idx < storage.support.supportLayers.size())
+                {
+                    releaseSupportLayerGeometry(storage.support.supportLayers[release_idx]);
+                }
+            }
+        },
+        max_pending_layers_per_worker);
 
     layer_plan_buffer.flush();
 
@@ -1305,9 +1497,18 @@ FffGcodeWriter::ProcessLayerResult FffGcodeWriter::processLayer(const SliceDataS
     const size_t support_infill_extruder_nr = (layer_nr <= 0) ? mesh_group_settings.get<ExtruderTrain&>("support_extruder_nr_layer_0").extruder_nr_
                                                               : mesh_group_settings.get<ExtruderTrain&>("support_infill_extruder_nr").extruder_nr_;
 
-    for (const ExtruderUse& extruder_use : extruder_order)
+    for (size_t extruder_idx = 0; extruder_idx < extruder_order.size(); ++extruder_idx)
     {
-        const size_t extruder_nr = extruder_use.extruder_nr;
+        const size_t extruder_nr = extruder_order[extruder_idx].extruder_nr;
+        bool is_last_occurrence_of_extruder = true;
+        for (size_t next_idx = extruder_idx + 1; next_idx < extruder_order.size(); ++next_idx)
+        {
+            if (extruder_order[next_idx].extruder_nr == extruder_nr)
+            {
+                is_last_occurrence_of_extruder = false;
+                break;
+            }
+        }
 
         // Set extruder (if needed) and prime (if needed)
         setExtruder_addPrime(storage, gcode_layer, extruder_nr);
@@ -1335,12 +1536,14 @@ FffGcodeWriter::ProcessLayerResult FffGcodeWriter::processLayer(const SliceDataS
                 }
                 else
                 {
-                    addMeshLayerToGCode(storage, *mesh, extruder_nr, mesh_config, gcode_layer);
+                    addMeshLayerToGCode(storage, *mesh, extruder_nr, mesh_config, gcode_layer, is_last_occurrence_of_extruder);
                 }
                 time_keeper.registerTime(fmt::format("Mesh {}", mesh->mesh_name));
             }
         }
     }
+
+    completed_infill_lines_.markLayerComplete(layer_nr);
 
     gcode_layer.applyGradualFlow();
 
@@ -1845,7 +2048,8 @@ void FffGcodeWriter::addMeshLayerToGCode(
     const SliceMeshStorage& mesh,
     const size_t extruder_nr,
     const MeshPathConfigs& mesh_config,
-    LayerPlan& gcode_layer) const
+    LayerPlan& gcode_layer,
+    const bool is_last_occurrence_of_extruder) const
 {
     if (gcode_layer.getLayerNr() > mesh.layer_nr_max_filled_layer)
     {
@@ -1857,10 +2061,17 @@ void FffGcodeWriter::addMeshLayerToGCode(
         return;
     }
 
+    const bool publish_mesh_infill
+        = is_last_occurrence_of_extruder && completed_infill_lines_.isActive() && extruder_nr == mesh.settings.get<ExtruderTrain&>("infill_extruder_nr").extruder_nr_;
+
     const SliceLayer& layer = mesh.layers[gcode_layer.getLayerNr()];
 
     if (layer.parts.empty())
     {
+        if (publish_mesh_infill)
+        {
+            completed_infill_lines_.publishMesh(gcode_layer.getLayerNr(), &mesh, gcode_layer.getGeneratedInfillLines(&mesh));
+        }
         return;
     }
 
@@ -1885,9 +2096,27 @@ void FffGcodeWriter::addMeshLayerToGCode(
 
     part_order_optimizer.optimize(false);
 
-    for (const PathOrdering<const SliceLayerPart*>& path : part_order_optimizer.paths_)
+    std::optional<size_t> last_infill_path_idx;
+    if (publish_mesh_infill)
     {
-        addMeshPartToGCode(storage, mesh, extruder_nr, mesh_config, *path.vertices_, gcode_layer);
+        for (size_t path_idx = part_order_optimizer.paths_.size(); path_idx > 0; --path_idx)
+        {
+            if (partHasAnyInfillArea(*part_order_optimizer.paths_[path_idx - 1].vertices_))
+            {
+                last_infill_path_idx = path_idx - 1;
+                break;
+            }
+        }
+        if (! last_infill_path_idx.has_value())
+        {
+            completed_infill_lines_.publishMesh(gcode_layer.getLayerNr(), &mesh, gcode_layer.getGeneratedInfillLines(&mesh));
+        }
+    }
+
+    for (size_t path_idx = 0; path_idx < part_order_optimizer.paths_.size(); ++path_idx)
+    {
+        const bool publish_infill_after = last_infill_path_idx.has_value() && (path_idx == *last_infill_path_idx);
+        addMeshPartToGCode(storage, mesh, extruder_nr, mesh_config, *part_order_optimizer.paths_[path_idx].vertices_, gcode_layer, publish_infill_after);
     }
 
     const std::string extruder_identifier = (mesh.settings.get<size_t>("roofing_layer_count") > 0) ? "roofing_extruder_nr" : "top_bottom_extruder_nr";
@@ -1908,7 +2137,8 @@ void FffGcodeWriter::addMeshPartToGCode(
     const size_t extruder_nr,
     const MeshPathConfigs& mesh_config,
     const SliceLayerPart& part,
-    LayerPlan& gcode_layer) const
+    LayerPlan& gcode_layer,
+    const bool publish_infill_after) const
 {
     const Settings& mesh_group_settings = Application::getInstance().current_slice_->scene.current_mesh_group->settings;
     const bool infill_before_walls = mesh.settings.get<bool>("infill_before_walls");
@@ -1933,6 +2163,10 @@ void FffGcodeWriter::addMeshPartToGCode(
 
         infill_added = processInfill(storage, gcode_layer, mesh, extruder_nr, mesh_config, part, near_end_location);
         added_something = added_something | infill_added;
+        if (publish_infill_after)
+        {
+            completed_infill_lines_.publishMesh(gcode_layer.getLayerNr(), &mesh, gcode_layer.getGeneratedInfillLines(&mesh));
+        }
     }
 
     added_something |= insets_preprocess_result.has_value()
@@ -1941,6 +2175,10 @@ void FffGcodeWriter::addMeshPartToGCode(
     if (! infill_before_walls)
     {
         added_something = added_something | processInfill(storage, gcode_layer, mesh, extruder_nr, mesh_config, part);
+        if (publish_infill_after)
+        {
+            completed_infill_lines_.publishMesh(gcode_layer.getLayerNr(), &mesh, gcode_layer.getGeneratedInfillLines(&mesh));
+        }
     }
 
     added_something = added_something | processSkin(storage, gcode_layer, mesh, extruder_nr, mesh_config, part);
@@ -2252,9 +2490,21 @@ bool FffGcodeWriter::processSingleLayerInfill(
         const auto infill_wall_line_count = static_cast<coord_t>(mesh.settings.get<size_t>("infill_wall_line_count"));
         const coord_t infill_wall_offset = -infill_wall_line_count * infill_line_width;
         const Shape infill_contour = part.infill_area.offset(infill_overlap + infill_wall_offset);
-        const LayerPlan* completed_layer_below = layer_plan_buffer.getCompletedLayerPlan(gcode_layer.getLayerNr() - 1);
-        std::tie(infill_below_skin, skin_support_angle)
-            = bridge::makeBridgeOverInfillPrintable(infill_contour.difference(infill_sandwiched), infill_below_skin, mesh, completed_layer_below, gcode_layer.getLayerNr());
+        const LayerIndex layer_below = gcode_layer.getLayerNr() - 1;
+        std::tie(infill_below_skin, skin_support_angle) = bridge::makeBridgeOverInfillPrintable(
+            infill_contour.difference(infill_sandwiched),
+            infill_below_skin,
+            mesh,
+            [this, layer_below, &mesh]() -> MixedLinesSet
+            {
+                if (completed_infill_lines_.isActive())
+                {
+                    return completed_infill_lines_.waitAndGet(layer_below, &mesh);
+                }
+                const LayerPlan* completed_layer_below = layer_plan_buffer.getCompletedLayerPlan(layer_below);
+                return completed_layer_below ? completed_layer_below->getGeneratedInfillLines(&mesh) : MixedLinesSet();
+            },
+            gcode_layer.getLayerNr());
         infill_not_below_skin = infill_not_below_skin.difference(infill_below_skin);
     }
 

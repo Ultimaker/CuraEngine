@@ -3,7 +3,12 @@
 
 #pragma once
 
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 #include <optional>
+#include <unordered_map>
+#include <vector>
 
 #include "ExtruderUse.h"
 #include "FanSpeedLayerTimeSettings.h"
@@ -63,6 +68,38 @@ private:
      * Another reason is to perform Auto Temperature.
      */
     LayerPlanBuffer layer_plan_buffer;
+
+    /*!
+     * Per-layer handoff store for generated infill lines so layer N can read layer N-1's
+     * infill lines as soon as layer N-1 finishes generating infill for that mesh, without
+     * blocking on the strictly sequential LayerPlanBuffer consumer.
+     */
+    class CompletedInfillLinesStore
+    {
+    public:
+        void reset(size_t total_layers);
+        void clear();
+        bool isActive() const
+        {
+            return ! slots_.empty();
+        }
+        void publishMesh(types::LayerIndex layer_nr, const SliceMeshStorage* mesh, types::geometry::MixedLinesSet infill_lines);
+        void markLayerComplete(types::LayerIndex layer_nr);
+        types::geometry::MixedLinesSet waitAndGet(types::LayerIndex layer_nr, const SliceMeshStorage* mesh) const;
+        void release(types::LayerIndex layer_nr);
+
+    private:
+        struct Slot
+        {
+            mutable std::mutex mutex;
+            mutable std::condition_variable cv;
+            bool layer_complete = false;
+            std::unordered_map<const SliceMeshStorage*, types::geometry::MixedLinesSet> mesh_infill_lines;
+        };
+        std::vector<std::unique_ptr<Slot>> slots_;
+    };
+
+    mutable CompletedInfillLinesStore completed_infill_lines_;
 
     /*!
      * The class holding the current state of the gcode being written.
@@ -352,7 +389,8 @@ private:
         const SliceMeshStorage& mesh,
         const size_t extruder_nr,
         const types::MeshPathConfigs& mesh_config,
-        LayerPlan& gcode_layer) const;
+        LayerPlan& gcode_layer,
+        bool is_last_occurrence_of_extruder = true) const;
 
     /*!
      * Add all features of the given extruder from a single part from a given layer of a mesh-volume to the layer plan \p gcode_layer.
@@ -372,7 +410,8 @@ private:
         const size_t extruder_nr,
         const types::MeshPathConfigs& mesh_config,
         const SliceLayerPart& part,
-        LayerPlan& gcode_layer) const;
+        LayerPlan& gcode_layer,
+        bool publish_infill_after = false) const;
 
     /*!
      * \brief Add infill for a given part in a layer plan.
