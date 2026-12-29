@@ -2497,10 +2497,18 @@ void FffGcodeWriter::getCombinedSkinForSkinSupport(Shape& skin_combined, const S
 
     for (const SliceLayerPart& part_i : mesh.layers[skin_layer_nr].parts)
     {
+        if (! part_i.boundaryBox.hit(part.boundaryBox))
+        {
+            continue;
+        }
         for (const SkinPart& skin_part : part_i.skin_parts)
         {
             // Limit considered areas to the ones that should have infill underneath at the current layer.
             const Shape relevant_outline = skin_part.outline.intersection(part.getOwnInfillArea());
+            if (relevant_outline.empty())
+            {
+                continue;
+            }
 
             if (! skin_combined.empty())
             {

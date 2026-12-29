@@ -408,5 +408,32 @@ TEST_F(SimplifyTest, ToDegenerate)
     EXPECT_EQ(segment.size(), 0) << "The segment got removed entirely, because simplification would reduce its vertices to less than 2, making it degenerate.";
 }
 
+TEST_F(SimplifyTest, DenseCollinearSquareReducesToCorners)
+{
+    Polygon dense_square;
+    constexpr coord_t steps = 2500;
+    constexpr coord_t step_len = 40;
+    constexpr coord_t side = steps * step_len;
+    for (coord_t i = 0; i < steps; ++i)
+    {
+        dense_square.emplace_back(i * step_len, 0);
+    }
+    for (coord_t i = 0; i < steps; ++i)
+    {
+        dense_square.emplace_back(side, i * step_len);
+    }
+    for (coord_t i = 0; i < steps; ++i)
+    {
+        dense_square.emplace_back(side - i * step_len, side);
+    }
+    for (coord_t i = 0; i < steps; ++i)
+    {
+        dense_square.emplace_back(0, side - i * step_len);
+    }
+
+    const Polygon simplified = simplifier.polygon(dense_square);
+    EXPECT_EQ(simplified.size(), 4u);
+}
+
 } // namespace curaengine
 // NOLINTEND(*-magic-numbers)
