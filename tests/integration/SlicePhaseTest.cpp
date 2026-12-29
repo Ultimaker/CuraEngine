@@ -136,6 +136,43 @@ TEST_F(SlicePhaseTest, Cube)
     }
 }
 
+TEST_F(SlicePhaseTest, ExclusivePreservesGapWithinLayer)
+{
+    Scene& scene = Application::getInstance().current_slice_->scene;
+    MeshGroup& mesh_group = scene.mesh_groups.back();
+    const auto cube_path = std::filesystem::path(__FILE__).parent_path() / "resources/cube.stl";
+    ASSERT_TRUE(loadMeshIntoMeshGroup(&mesh_group, cube_path, Matrix4x3D{}, scene.settings));
+    const Mesh& cube = mesh_group.meshes.front();
+
+    // Two blocks separated by a horizontal gap, next to a continuous column.
+    Mesh mesh(scene.settings);
+    const auto add_block = [&](const coord_t x, const coord_t bottom, const coord_t top)
+    {
+        for (const MeshFace& face : cube.faces_)
+        {
+            const auto corner = [&](const int index)
+            {
+                const Point3LL& point = cube.vertices_[face.vertex_index_[index]].p_;
+                return Point3LL(point.x_ + x, point.y_, point.z_ == 0 ? bottom : top);
+            };
+            mesh.addFace(corner(0), corner(1), corner(2));
+        }
+    };
+    add_block(0, 0, 1000);
+    add_block(0, 1100, 2000);
+    add_block(12000, 0, 2000);
+    mesh.finish();
+
+    // The 0.99-1.29 mm layer spans the entire gap, even its midpoint hits the upper block.
+    const Slicer slicer(&mesh, 300, 7, false, nullptr, SlicingTolerance::Exclusive, 390);
+    ASSERT_EQ(slicer.layers.size(), 7);
+    EXPECT_TRUE(slicer.layers[2].polygons_.inside({ 5000, 5000 }));
+    EXPECT_FALSE(slicer.layers[3].polygons_.inside({ 5000, 5000 }));
+    EXPECT_TRUE(slicer.layers[3].polygons_.inside({ 17000, 5000 }));
+    EXPECT_TRUE(slicer.layers[4].polygons_.inside({ 5000, 5000 }));
+    EXPECT_TRUE(slicer.layers.back().polygons_.empty());
+}
+
 TEST_F(SlicePhaseTest, Cylinder1000)
 {
     Scene& scene = Application::getInstance().current_slice_->scene;

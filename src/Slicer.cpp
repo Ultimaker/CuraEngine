@@ -7,6 +7,8 @@
 #include <cassert>
 #include <cmath>
 #include <numbers>
+#include <numeric>
+#include <set>
 
 #include <fmt/chrono.h>
 #include <scripta/logger.h>
@@ -28,6 +30,47 @@ namespace curaengine
 using namespace types::geometry;
 using namespace types;
 using namespace utils;
+
+// Both boundary planes can cut solid material while missing a horizontal gap between them.
+// Probe only where material ends and starts again within the same layer.
+static std::vector<SlicerLayer> findGapSections(const Mesh& mesh, const std::vector<std::pair<int32_t, int32_t>>& zbbox, const std::vector<SlicerLayer>& layers)
+{
+    std::set<coord_t> floors;
+    std::set<coord_t> ceilings;
+    for (size_t face_idx = 0; face_idx < mesh.faces_.size(); ++face_idx)
+    {
+        const auto [min_z, max_z] = zbbox[face_idx];
+        if (min_z != max_z)
+        {
+            continue;
+        }
+
+        const auto& indices = mesh.faces_[face_idx].vertex_index_;
+        const Point2LL a = mesh.vertices_[indices[0]].p_.toPoint2LL();
+        const Point2LL b = mesh.vertices_[indices[1]].p_.toPoint2LL();
+        const Point2LL c = mesh.vertices_[indices[2]].p_.toPoint2LL();
+        // Faces are counterclockwise when viewed from outside the solid.
+        (cross(b - a, c - a) > 0 ? floors : ceilings).insert(min_z);
+    }
+
+    std::vector<SlicerLayer> sections;
+    for (size_t layer_nr = 0; layer_nr + 1 < layers.size(); ++layer_nr)
+    {
+        const coord_t top = layers[layer_nr + 1].z_;
+        // The lower plane already excludes material ending there. A ceiling at the top plane counts as solid.
+        for (auto floor = floors.upper_bound(layers[layer_nr].z_); floor != floors.end() && *floor < top; ++floor)
+        {
+            const auto ceiling = ceilings.upper_bound(*floor + epsilon);
+            if (ceiling == ceilings.end() || *ceiling > top)
+            {
+                break;
+            }
+            sections.emplace_back().z_ = std::midpoint(*floor, *ceiling);
+        }
+    }
+    return sections;
+}
+
 Slicer::Slicer(
     Mesh* i_mesh,
     const coord_t thickness,
@@ -59,9 +102,16 @@ Slicer::Slicer(
 
     buildSegments(*mesh, zbbox, slicing_tolerance, layers);
 
+    std::vector<SlicerLayer> gap_sections;
+    if (slicing_tolerance == SlicingTolerance::Exclusive)
+    {
+        gap_sections = findGapSections(*mesh, zbbox, layers);
+        buildSegments(*mesh, zbbox, slicing_tolerance, gap_sections);
+    }
+
     spdlog::info("Slice of mesh took {}", std::chrono::duration<double>(slice_timer.restart()));
 
-    makePolygons(*i_mesh, slicing_tolerance, layers);
+    makePolygons(*i_mesh, slicing_tolerance, layers, gap_sections);
     scripta::log("sliced_polygons", layers, SectionType::Na);
     spdlog::info("Make polygons took {}", std::chrono::duration<double>(slice_timer.restart()));
 }
@@ -242,7 +292,7 @@ std::vector<SlicerLayer> Slicer::buildLayersWithHeight(
     return layers_res;
 }
 
-void Slicer::makePolygons(Mesh& mesh, SlicingTolerance slicing_tolerance, std::vector<SlicerLayer>& layers)
+void Slicer::makePolygons(Mesh& mesh, SlicingTolerance slicing_tolerance, std::vector<SlicerLayer>& layers, std::vector<SlicerLayer>& gap_sections)
 {
     utils::parallel_for(
         layers,
@@ -260,12 +310,22 @@ void Slicer::makePolygons(Mesh& mesh, SlicingTolerance slicing_tolerance, std::v
         }
         break;
     case SlicingTolerance::Exclusive:
+    {
+        auto section = gap_sections.begin();
         for (size_t layer_nr = 0; layer_nr + 1 < layers.size(); layer_nr++)
         {
-            layers[layer_nr].polygons_ = layers[layer_nr].polygons_.intersection(layers[layer_nr + 1].polygons_);
+            Shape& polygons = layers[layer_nr].polygons_;
+            polygons = polygons.intersection(layers[layer_nr + 1].polygons_);
+            while (section != gap_sections.end() && section->z_ < layers[layer_nr + 1].z_)
+            {
+                section->makePolygons(&mesh);
+                polygons = polygons.intersection(section->polygons_);
+                ++section;
+            }
         }
         layers.back().polygons_.clear();
         break;
+    }
     case SlicingTolerance::Middle:
     default:
         // do nothing
