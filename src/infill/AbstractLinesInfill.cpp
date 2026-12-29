@@ -84,6 +84,12 @@ OpenLinesSet AbstractLinesInfill::zigZaggify(std::vector<SplitLines>& split_line
         {
             Point2LL op0 = outline_poly[outline_point_index];
             Point2LL op1 = outline_poly[(outline_point_index + 1) % outline_poly.size()];
+            // getDist2FromLineSegment < 10 implies |dx| <= 3 and |dy| <= 3 from the segment AABB.
+            constexpr coord_t seg_aabb_margin = 4;
+            const coord_t seg_min_x = std::min(op0.X, op1.X) - seg_aabb_margin;
+            const coord_t seg_max_x = std::max(op0.X, op1.X) + seg_aabb_margin;
+            const coord_t seg_min_y = std::min(op0.Y, op1.Y) - seg_aabb_margin;
+            const coord_t seg_max_y = std::max(op0.Y, op1.Y) + seg_aabb_margin;
             std::vector<size_t> points_on_outline_chain_index;
             std::vector<size_t> points_on_outline_point_index;
 
@@ -92,6 +98,10 @@ OpenLinesSet AbstractLinesInfill::zigZaggify(std::vector<SplitLines>& split_line
             {
                 for (const auto& [point_index, point] : split_line.chain | ranges::views::enumerate)
                 {
+                    if (point.X < seg_min_x || point.X > seg_max_x || point.Y < seg_min_y || point.Y > seg_max_y)
+                    {
+                        continue;
+                    }
                     // don't include chain ends that are close to the segment but are beyond the segment ends
                     short beyond = 0;
                     if (linear_alg_2d::getDist2FromLineSegment(op0, point, op1, &beyond) < 10 && ! beyond)

@@ -167,12 +167,14 @@ void ZigzagConnectorProcessor::addZagConnector(std::vector<Point2LL>& points, bo
     {
         return;
     }
-    OpenPolyline polyline(points);
-    if (is_endpiece && ! connected_endpieces_)
+    const size_t count = (is_endpiece && ! connected_endpieces_) ? points.size() - 1 : points.size();
+    result_.emplace_back();
+    OpenPolyline& out = result_.back();
+    out.reserve(count);
+    for (size_t i = 0; i < count; ++i)
     {
-        polyline.pop_back();
+        out.push_back(rotation_matrix_.unapply(points[i]));
     }
-    addPolyline(polyline);
 }
 
 void ZigzagConnectorProcessor::reset()

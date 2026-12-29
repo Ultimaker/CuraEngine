@@ -239,34 +239,97 @@ protected:
      * \param to_connect The input polygonals that need to be connected.
      * \return The connected polygonals.
      */
+    struct PolyBounds
+    {
+        types::geometry::Point2LL min;
+        types::geometry::Point2LL max;
+        coord_t max_width{ 0 };
+        bool is_closed{ false };
+        bool empty{ true };
+    };
+
+    template<typename Polygonal>
+    PolyBounds computeBounds(Polygonal& poly) const
+    {
+        PolyBounds b;
+        if (poly.empty())
+        {
+            return b;
+        }
+        b.empty = false;
+        b.is_closed = isClosed(poly);
+        const types::geometry::Point2LL p0 = getPosition(poly[0]);
+        b.min = p0;
+        b.max = p0;
+        b.max_width = getWidth(poly[0]);
+        for (size_t i = 1; i < poly.size(); ++i)
+        {
+            const types::geometry::Point2LL p = getPosition(poly[i]);
+            if (p.X < b.min.X)
+            {
+                b.min.X = p.X;
+            }
+            else if (p.X > b.max.X)
+            {
+                b.max.X = p.X;
+            }
+            if (p.Y < b.min.Y)
+            {
+                b.min.Y = p.Y;
+            }
+            else if (p.Y > b.max.Y)
+            {
+                b.max.Y = p.Y;
+            }
+            const coord_t w = getWidth(poly[i]);
+            if (w > b.max_width)
+            {
+                b.max_width = w;
+            }
+        }
+        return b;
+    }
+
     template<typename Polygonal>
     std::vector<Polygonal> connectGroup(std::vector<Polygonal>& to_connect)
     {
         std::vector<Polygonal> result;
+        std::vector<PolyBounds> bounds;
+        bounds.reserve(to_connect.size());
+        for (Polygonal& poly : to_connect)
+        {
+            bounds.push_back(computeBounds(poly));
+        }
+
         while (! to_connect.empty())
         {
             if (to_connect.size() == 1) // Nothing to connect it to any more.
             {
-                result.push_back(to_connect[0]);
+                result.push_back(std::move(to_connect[0]));
                 break;
             }
             Polygonal current = std::move(to_connect.back());
+            PolyBounds current_bounds = bounds.back();
             to_connect.pop_back();
+            bounds.pop_back();
 
-            if (! isClosed(current)) // Only bridge closed contours.
+            if (! current_bounds.is_closed) // Only bridge closed contours.
             {
-                result.push_back(current);
+                result.push_back(std::move(current));
                 continue;
             }
-            std::optional<PolygonBridge<Polygonal>> bridge = getBridge(current, to_connect);
+            std::optional<PolygonBridge<Polygonal>> bridge = getBridgeWithBounds(current, current_bounds, to_connect, bounds);
             if (bridge)
             {
-                connectPolygonsAlongBridge(*bridge, *bridge->a_.to_poly_); // Connect the polygons, and store the result in the to_poly.
+                Polygonal* target = bridge->a_.to_poly_;
+                connectPolygonsAlongBridge(*bridge, *target); // Connect the polygons, and store the result in the to_poly.
+                const size_t target_idx = static_cast<size_t>(target - to_connect.data());
+                bounds[target_idx] = computeBounds(*target);
                 // Don't store the current polygon. It has just been merged into the other one.
             }
             else // Can't connect this to anything. Leave it as-is.
             {
-                result.push_back(current);
+                result.push_back(std::move(current));
             }
         }
         return result;
@@ -430,84 +493,128 @@ protected:
      * candidate polygons to connect to.
      */
     template<typename Polygonal>
-    std::optional<PolygonBridge<Polygonal>> findConnection(Polygonal& from_poly, std::vector<Polygonal>& to_polygons)
+    std::optional<PolygonBridge<Polygonal>>
+        findConnectionWithBounds(Polygonal& from_poly, const PolyBounds& from_bounds, std::vector<Polygonal>& to_polygons, const std::vector<PolyBounds>& to_bounds)
     {
+        if (from_bounds.empty)
+        {
+            return std::nullopt;
+        }
         // Optimise for finding the best connection.
-        coord_t best_distance = line_width_ * max_gap_; // Allow up to the max_gap.
+        const coord_t max_allowed_gap = line_width_ * max_gap_;
+        coord_t best_distance = max_allowed_gap; // Allow up to the max_gap.
         std::optional<PolygonConnection<Polygonal>> best_connection;
         std::optional<PolygonConnection<Polygonal>> best_second_connection;
+
+        const size_t from_size = from_poly.size();
 
         // The smallest connection will be from one of the vertices. So go through all of the vertices to find the closest place where they approach.
         for (size_t poly_index = 0; poly_index < to_polygons.size(); ++poly_index)
         {
-            if (! isClosed(to_polygons[poly_index]))
+            const PolyBounds& tb = to_bounds[poly_index];
+            if (tb.empty || ! tb.is_closed)
             {
                 continue;
             }
-            for (size_t to_index = 0; to_index < to_polygons[poly_index].size(); ++to_index)
-            {
-                const types::geometry::Point2LL to_pos1 = getPosition(to_polygons[poly_index][to_index]);
-                const coord_t to_width1 = getWidth(to_polygons[poly_index][to_index]);
-                const types::geometry::Point2LL to_pos2 = getPosition(to_polygons[poly_index][(to_index + 1) % to_polygons[poly_index].size()]);
-                const coord_t to_width2 = getWidth(to_polygons[poly_index][(to_index + 1) % to_polygons[poly_index].size()]);
-                const coord_t smallest_to_width = std::min(to_width1, to_width2);
 
-                for (size_t from_index = 0; from_index < from_poly.size(); ++from_index)
+            // Polygon-level AABB rejection: any valid connection must have vSize(p - q) < best_distance + from_max_width + to_max_width + 2.
+            const coord_t poly_margin = best_distance + from_bounds.max_width + tb.max_width + 2;
+            if (poly_margin <= 0 || from_bounds.max.X + poly_margin <= tb.min.X || tb.max.X + poly_margin <= from_bounds.min.X || from_bounds.max.Y + poly_margin <= tb.min.Y
+                || tb.max.Y + poly_margin <= from_bounds.min.Y)
+            {
+                continue;
+            }
+
+            Polygonal& to_poly = to_polygons[poly_index];
+            const size_t to_size = to_poly.size();
+            for (size_t to_index = 0; to_index < to_size; ++to_index)
+            {
+                const size_t next_to_index = (to_index + 1 == to_size) ? 0 : to_index + 1;
+                const types::geometry::Point2LL to_pos1 = getPosition(to_poly[to_index]);
+                const coord_t to_width1 = getWidth(to_poly[to_index]);
+                const types::geometry::Point2LL to_pos2 = getPosition(to_poly[next_to_index]);
+                const coord_t to_width2 = getWidth(to_poly[next_to_index]);
+                const coord_t smallest_to_width = std::min(to_width1, to_width2);
+                const coord_t largest_to_width = std::max(to_width1, to_width2);
+
+                const coord_t to_seg_min_x = std::min(to_pos1.X, to_pos2.X);
+                const coord_t to_seg_max_x = std::max(to_pos1.X, to_pos2.X);
+                const coord_t to_seg_min_y = std::min(to_pos1.Y, to_pos2.Y);
+                const coord_t to_seg_max_y = std::max(to_pos1.Y, to_pos2.Y);
+
+                // Segment-vs-polygon AABB rejection: skip entire inner from_poly loop when this segment is far from from_poly.
+                const coord_t seg_poly_margin = best_distance + from_bounds.max_width + largest_to_width + 2;
+                if (seg_poly_margin <= 0 || from_bounds.max.X + seg_poly_margin <= to_seg_min_x || to_seg_max_x + seg_poly_margin <= from_bounds.min.X
+                    || from_bounds.max.Y + seg_poly_margin <= to_seg_min_y || to_seg_max_y + seg_poly_margin <= from_bounds.min.Y)
                 {
+                    continue;
+                }
+
+                for (size_t from_index = 0; from_index < from_size; ++from_index)
+                {
+                    const size_t next_from_index = (from_index + 1 == from_size) ? 0 : from_index + 1;
                     const types::geometry::Point2LL from_pos1 = getPosition(from_poly[from_index]);
                     const coord_t from_width1 = getWidth(from_poly[from_index]);
-                    const types::geometry::Point2LL from_pos2 = getPosition(from_poly[(from_index + 1) % from_poly.size()]);
-                    const coord_t from_width2 = getWidth(from_poly[(from_index + 1) % from_poly.size()]);
+                    const types::geometry::Point2LL from_pos2 = getPosition(from_poly[next_from_index]);
+                    const coord_t from_width2 = getWidth(from_poly[next_from_index]);
                     const coord_t smallest_from_width = std::min(from_width1, from_width2);
+                    const coord_t largest_from_width = std::max(from_width1, from_width2);
 
-                    // Try a naive distance first. Faster to compute, but it may estimate the distance too small.
-                    coord_t naive_dist = utils::linear_alg_2d::getDistFromLine(from_pos1, to_pos1, to_pos2);
-                    if (naive_dist - from_width1 - smallest_to_width < line_width_ * max_gap_)
+                    // Try a naive distance first (guarded by exact segment-AABB check to skip sqrt() on distant pairs).
+                    const coord_t dir1_margin = best_distance + from_width1 + largest_to_width + 2;
+                    if (dir1_margin > 0 && from_pos1.X + dir1_margin > to_seg_min_x && from_pos1.X - dir1_margin < to_seg_max_x && from_pos1.Y + dir1_margin > to_seg_min_y
+                        && from_pos1.Y - dir1_margin < to_seg_max_y)
                     {
-                        const types::geometry::Point2LL closest_point = utils::linear_alg_2d::getClosestOnLineSegment(from_pos1, to_pos1, to_pos2);
-                        if (closest_point == to_pos2) // The last endpoint of a vertex is considered to be part of the next segment. Let that one handle it.
+                        const coord_t naive_dist = utils::linear_alg_2d::getDistFromLine(from_pos1, to_pos1, to_pos2);
+                        if (naive_dist - from_width1 - smallest_to_width < max_allowed_gap)
                         {
-                            continue;
-                        }
-                        const coord_t width_at_closest
-                            = interpolateWidth(closest_point, to_polygons[poly_index][to_index], to_polygons[poly_index][(to_index + 1) % to_polygons[poly_index].size()]);
-                        const coord_t distance
-                            = types::geometry::vSize(closest_point - from_pos1) - from_width1 - width_at_closest; // Actual, accurate distance to the other polygon.
-                        if (distance < best_distance)
-                        {
-                            PolygonConnection<Polygonal> first_connection
-                                = PolygonConnection<Polygonal>(&from_poly, from_index, from_pos1, &to_polygons[poly_index], to_index, closest_point);
-                            std::optional<PolygonConnection<Polygonal>> second_connection = getSecondConnection(first_connection, (width_at_closest + from_width1) / 2);
-                            if (second_connection) // Second connection is also valid.
+                            const types::geometry::Point2LL closest_point = utils::linear_alg_2d::getClosestOnLineSegment(from_pos1, to_pos1, to_pos2);
+                            if (closest_point != to_pos2) // The last endpoint of a vertex is considered to be part of the next segment. Let that one handle it.
                             {
-                                best_distance = distance;
-                                best_connection = first_connection;
-                                best_second_connection = second_connection;
+                                const coord_t width_at_closest = interpolateWidth(closest_point, to_poly[to_index], to_poly[next_to_index]);
+                                const coord_t distance
+                                    = types::geometry::vSize(closest_point - from_pos1) - from_width1 - width_at_closest; // Actual, accurate distance to the other polygon.
+                                if (distance < best_distance)
+                                {
+                                    PolygonConnection<Polygonal> first_connection
+                                        = PolygonConnection<Polygonal>(&from_poly, from_index, from_pos1, &to_poly, to_index, closest_point);
+                                    std::optional<PolygonConnection<Polygonal>> second_connection = getSecondConnection(first_connection, (width_at_closest + from_width1) / 2);
+                                    if (second_connection) // Second connection is also valid.
+                                    {
+                                        best_distance = distance;
+                                        best_connection = first_connection;
+                                        best_second_connection = second_connection;
+                                    }
+                                }
                             }
                         }
                     }
 
                     // Also try the other way around: From the line segment of the from_poly to a vertex in the to_polygons.
-                    naive_dist = utils::linear_alg_2d::getDistFromLine(to_pos1, from_pos1, from_pos2);
-                    if (naive_dist - smallest_from_width - to_width1 < line_width_ * max_gap_)
+                    const coord_t dir2_margin = best_distance + largest_from_width + to_width1 + 2;
+                    if (dir2_margin > 0 && to_pos1.X + dir2_margin > std::min(from_pos1.X, from_pos2.X) && to_pos1.X - dir2_margin < std::max(from_pos1.X, from_pos2.X)
+                        && to_pos1.Y + dir2_margin > std::min(from_pos1.Y, from_pos2.Y) && to_pos1.Y - dir2_margin < std::max(from_pos1.Y, from_pos2.Y))
                     {
-                        const types::geometry::Point2LL closest_point = utils::linear_alg_2d::getClosestOnLineSegment(to_pos1, from_pos1, from_pos2);
-                        if (closest_point == from_pos2) // The last endpoint of a vertex is considered to be part of the next segment. Let that one handle it.
+                        const coord_t naive_dist = utils::linear_alg_2d::getDistFromLine(to_pos1, from_pos1, from_pos2);
+                        if (naive_dist - smallest_from_width - to_width1 < max_allowed_gap)
                         {
-                            continue;
-                        }
-                        const coord_t width_at_closest = interpolateWidth(closest_point, from_poly[from_index], from_poly[(from_index + 1) % from_poly.size()]);
-                        const coord_t distance = types::geometry::vSize(closest_point - to_pos1) - width_at_closest - to_width1; // Actual, accurate distance.
-                        if (distance < best_distance)
-                        {
-                            PolygonConnection<Polygonal> first_connection
-                                = PolygonConnection<Polygonal>(&from_poly, from_index, closest_point, &to_polygons[poly_index], to_index, to_pos1);
-                            std::optional<PolygonConnection<Polygonal>> second_connection = getSecondConnection(first_connection, (to_width1 + width_at_closest) / 2);
-                            if (second_connection) // Second connection is also valid.
+                            const types::geometry::Point2LL closest_point = utils::linear_alg_2d::getClosestOnLineSegment(to_pos1, from_pos1, from_pos2);
+                            if (closest_point != from_pos2) // The last endpoint of a vertex is considered to be part of the next segment. Let that one handle it.
                             {
-                                best_distance = distance;
-                                best_connection = first_connection;
-                                best_second_connection = second_connection;
+                                const coord_t width_at_closest = interpolateWidth(closest_point, from_poly[from_index], from_poly[next_from_index]);
+                                const coord_t distance = types::geometry::vSize(closest_point - to_pos1) - width_at_closest - to_width1; // Actual, accurate distance.
+                                if (distance < best_distance)
+                                {
+                                    PolygonConnection<Polygonal> first_connection
+                                        = PolygonConnection<Polygonal>(&from_poly, from_index, closest_point, &to_poly, to_index, to_pos1);
+                                    std::optional<PolygonConnection<Polygonal>> second_connection = getSecondConnection(first_connection, (to_width1 + width_at_closest) / 2);
+                                    if (second_connection) // Second connection is also valid.
+                                    {
+                                        best_distance = distance;
+                                        best_connection = first_connection;
+                                        best_second_connection = second_connection;
+                                    }
+                                }
                             }
                         }
                     }
@@ -523,6 +630,37 @@ protected:
         {
             return std::nullopt;
         }
+    }
+
+    template<typename Polygonal>
+    std::optional<PolygonBridge<Polygonal>> findConnection(Polygonal& from_poly, std::vector<Polygonal>& to_polygons)
+    {
+        const PolyBounds from_bounds = computeBounds(from_poly);
+        std::vector<PolyBounds> to_bounds;
+        to_bounds.reserve(to_polygons.size());
+        for (Polygonal& poly : to_polygons)
+        {
+            to_bounds.push_back(computeBounds(poly));
+        }
+        return findConnectionWithBounds(from_poly, from_bounds, to_polygons, to_bounds);
+    }
+
+    template<typename Polygonal>
+    std::optional<PolygonBridge<Polygonal>>
+        getBridgeWithBounds(Polygonal& from_poly, const PolyBounds& from_bounds, std::vector<Polygonal>& to_polygons, const std::vector<PolyBounds>& to_bounds)
+    {
+        std::optional<PolygonBridge<Polygonal>> connection = findConnectionWithBounds(from_poly, from_bounds, to_polygons, to_bounds);
+        if (! connection) // We didn't find a connection. No bridge.
+        {
+            return std::nullopt;
+        }
+
+        // Ensure that B is always the right connection and A the left.
+        if (utils::linear_alg_2d::pointIsLeftOfLine(connection->b_.from_point_, connection->a_.from_point_, connection->a_.to_point_) > 0)
+        {
+            std::swap(connection->a_, connection->b_);
+        }
+        return connection;
     }
 
     /*!
