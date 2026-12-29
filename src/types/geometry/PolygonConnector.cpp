@@ -19,6 +19,7 @@ PolygonConnector::PolygonConnector(const coord_t line_width)
 
 void PolygonConnector::add(const Shape& input)
 {
+    input_polygons_.reserve(input_polygons_.size() + input.size());
     for (const Polygon& poly : input)
     {
         input_polygons_.push_back(poly);
@@ -27,6 +28,12 @@ void PolygonConnector::add(const Shape& input)
 
 void PolygonConnector::add(const std::vector<VariableWidthLines>& input)
 {
+    size_t extra = 0;
+    for (const VariableWidthLines& lines : input)
+    {
+        extra += lines.size();
+    }
+    input_paths_.reserve(input_paths_.size() + extra);
     for (const VariableWidthLines& lines : input)
     {
         for (const ExtrusionLine& line : lines)
@@ -39,13 +46,13 @@ void PolygonConnector::add(const std::vector<VariableWidthLines>& input)
 void PolygonConnector::connect(Shape& output_polygons, std::vector<VariableWidthLines>& output_paths)
 {
     std::vector<Polygon> result_polygons = connectGroup(input_polygons_);
-    for (const Polygon& polygon : result_polygons)
+    for (Polygon& polygon : result_polygons)
     {
-        output_polygons.push_back(polygon);
+        output_polygons.push_back(std::move(polygon));
     }
 
     std::vector<ExtrusionLine> result_paths = connectGroup(input_paths_);
-    output_paths.push_back(result_paths);
+    output_paths.push_back(std::move(result_paths));
 }
 
 Point2LL PolygonConnector::getPosition(const Point2LL& vertex) const

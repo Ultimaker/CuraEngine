@@ -189,5 +189,33 @@ TEST_F(PolygonConnectorTest, connectFourNested)
 
     EXPECT_EQ(output_polygons.size(), 1) << "All four polygons should've gotten connected into 1 single polygon.";
 }
+
+TEST_F(PolygonConnectorTest, connectDisjointClustersWithAABBCulling)
+{
+    Shape connecting;
+    // Cluster 1 at origin (2 nested squares)
+    connecting.push_back(test_square_around);
+    connecting.push_back(test_square);
+
+    // Cluster 2 far away (2 adjacent squares at x + 50000)
+    Polygon far_a = test_square;
+    far_a.translate(Point2LL(50000, 0));
+    Polygon far_b = test_square_adjacent;
+    far_b.translate(Point2LL(50000, 0));
+    connecting.push_back(far_a);
+    connecting.push_back(far_b);
+
+    // Isolated polygon far away at y + 50000
+    Polygon isolated = test_square;
+    isolated.translate(Point2LL(0, 50000));
+    connecting.push_back(isolated);
+
+    pc->add(connecting);
+    Shape output_polygons;
+    std::vector<VariableWidthLines> output_paths;
+    pc->connect(output_polygons, output_paths);
+
+    EXPECT_EQ(output_polygons.size(), 3) << "Each of the two close pairs should merge into 1 polygon while the isolated polygon remains separate.";
+}
 } // namespace curaengine
 // NOLINTEND(*-magic-numbers)
