@@ -3,19 +3,27 @@
 
 #include "WallsComputation.h"
 
+#include <memory>
 #include <unordered_set>
+#include <utility>
 
 #include <range/v3/view/join.hpp>
 #include <scripta/logger.h>
 
 #include <gtest/gtest.h>
 
+#include "Application.h"
+#include "ExtruderTrain.h"
 #include "InsetOrderOptimizer.h"
+#include "Mesh.h"
 #include "Settings.h"
+#include "Slice.h"
 #include "SliceDataStorage.h"
 #include "SliceLayer.h"
 #include "SliceLayerPart.h"
+#include "SliceMeshStorage.h"
 #include "Slicer.h"
+#include "infill/lightning/LightningGenerator.h"
 #include "types/geometry/OpenPolyline.h"
 #include "types/geometry/Polygon.h"
 
@@ -104,6 +112,73 @@ public:
         settings.add("wall_distribution_count", "2");
     }
 };
+
+TEST_F(WallsComputationTest, LightningIgnoresOnlyTheAlternateExtraWall)
+{
+    // Inspect the new overhangs before they are mixed with branches propagated from higher layers.
+    struct TestLightningGenerator : infill::lightning::LightningGenerator
+    {
+        using LightningGenerator::LightningGenerator;
+        using LightningGenerator::overhang_per_layer;
+    };
+
+    settings.add("alternate_extra_perimeter", "true");
+    settings.add("cutting_mesh", "false");
+    settings.add("anti_overhang_mesh", "false");
+    settings.add("infill_mesh", "false");
+    settings.add("infill_extruder_nr", "0");
+    settings.add("infill_wall_line_count", "0");
+    settings.add("infill_line_width", "0.4");
+    settings.add("infill_line_distance", "5");
+    settings.add("layer_height", "0.1");
+    settings.add("lightning_infill_overhang_angle", "45");
+    settings.add("lightning_infill_prune_angle", "40");
+    settings.add("lightning_infill_straightening_angle", "40");
+    auto& slice = Application::getInstance().current_slice_;
+    const auto previous_slice = std::exchange(slice, std::make_shared<Slice>(1));
+    slice->scene.extruders.emplace_back(0, &settings);
+    Mesh mesh(settings);
+    SliceMeshStorage storage(&mesh, 2);
+
+    const auto make_layer = [&](const size_t index, const coord_t inset)
+    {
+        auto& layer = storage.layers[index];
+        layer.parts.clear();
+        layer.parts.emplace_back().outline = SingleShape{ square_shape.offset(-inset) };
+        WallsComputation(storage.settings, LayerIndex(index)).generateWalls(&layer, SectionType::Wall);
+        auto& part = layer.parts.front();
+        part.infill_area = part.inner_area;
+    };
+
+    // At 45 degrees the wall supports a 0.1 mm step, even when the next layer adds a 0.4 mm wall.
+    make_layer(0, 0);
+    make_layer(1, mmToInt(0.05));
+    EXPECT_TRUE(storage.layers[1].parts.front().hasWallAtInsetIndex(2));
+    EXPECT_TRUE(TestLightningGenerator(storage).overhang_per_layer.front().empty());
+
+    storage.settings.add("infill_wall_line_count", "1");
+    EXPECT_TRUE(TestLightningGenerator(storage).overhang_per_layer.front().empty());
+    storage.settings.add("infill_wall_line_count", "0");
+
+    // A 0.3 mm band of skin just inside the three walls must still be supported.
+    auto& upper = storage.layers[1].parts.front();
+    upper.infill_area = upper.inner_area.offset(-mmToInt(0.3));
+    EXPECT_TRUE(TestLightningGenerator(storage).overhang_per_layer.front().inside(Point2LL(mmToInt(1.4), mmToInt(10))));
+
+    // A 0.3 mm step needs support beyond the normal two walls and the 0.1 mm allowance.
+    make_layer(1, mmToInt(0.3));
+    EXPECT_TRUE(TestLightningGenerator(storage).overhang_per_layer.front().inside(Point2LL(mmToInt(1), mmToInt(10))));
+
+    // Spiralized bottoms add five more walls. Inset 2 is buried, so keep the overhang at the innermost wall.
+    storage.settings.add("magic_spiralize", "true");
+    storage.settings.add("initial_bottom_layers", "2");
+    storage.settings.add("support_enable", "false");
+    make_layer(0, 0);
+    make_layer(1, mmToInt(0.05));
+    EXPECT_TRUE(storage.layers[1].parts.front().hasWallAtInsetIndex(7));
+    EXPECT_TRUE(TestLightningGenerator(storage).overhang_per_layer.front().inside(Point2LL(mmToInt(3), mmToInt(10))));
+    slice = previous_slice;
+}
 
 /*!
  * Tests if something is generated in the basic happy case.

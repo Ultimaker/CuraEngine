@@ -65,7 +65,7 @@ LightningGenerator::LightningGenerator(const SliceMeshStorage& mesh)
         areas_per_layer.push_back(infill_area_here);
     }
 
-    generate(layer_thickness, infill_line_width, infill_wall_line_count, line_distance, overhang_angle, prune_angle, straightening_angle, areas_per_layer);
+    generate(layer_thickness, infill_line_width, infill_wall_line_count, line_distance, overhang_angle, prune_angle, straightening_angle, areas_per_layer, &mesh);
 }
 
 LightningGenerator::LightningGenerator(const SupportStorage& support)
@@ -135,7 +135,8 @@ void LightningGenerator::generate(
     const AngleRadians& overhang_angle,
     const AngleRadians& prune_angle,
     const AngleRadians& straightening_angle,
-    const std::vector<Shape>& shape_per_layer)
+    const std::vector<Shape>& shape_per_layer,
+    const SliceMeshStorage* mesh)
 {
     supporting_radius = std::max(line_distance, line_width) / 2;
     wall_supporting_radius = layer_thickness * std::tan(overhang_angle);
@@ -143,6 +144,38 @@ void LightningGenerator::generate(
     straightening_max_distance = layer_thickness * std::tan(straightening_angle);
 
     generateInitialInternalOverhangs(wall_thickness, shape_per_layer);
+    if (mesh && mesh->settings.get<bool>("alternate_extra_perimeter"))
+    {
+        const auto wall_count = mesh->settings.get<size_t>("wall_line_count");
+        const auto extra_wall_width = mesh->settings.get<coord_t>("wall_line_width_x");
+        for (size_t layer = 1; layer < mesh->layers.size(); ++layer)
+        {
+            Shape& overhang = overhang_per_layer[layer - 1];
+            if (overhang.empty())
+            {
+                continue;
+            }
+
+            // The extra wall narrows the infill above without changing the slope. Exclude only
+            // its footprint next to infill, keeping any skin inside the walls supported.
+            Shape extra_walls;
+            for (const SliceLayerPart& part : mesh->layers[layer].parts)
+            {
+                // WallToolPaths orders non-empty inset groups from outside in. Spiralized bases can have deeper insets.
+                const auto& walls = part.wall_toolpaths;
+                if (! walls.empty() && walls.back().front().inset_idx_ == wall_count)
+                {
+                    // Use the same infill wall inset as generateInitialInternalOverhangs on both edges.
+                    const Shape expanded_infill = part.getOwnInfillArea().offset(extra_wall_width - wall_thickness);
+                    extra_walls.push_back(expanded_infill.difference(part.inner_area.offset(-wall_thickness)));
+                }
+            }
+            if (! extra_walls.empty())
+            {
+                overhang = overhang.difference(extra_walls);
+            }
+        }
+    }
     generateTrees(wall_thickness, shape_per_layer);
 }
 
