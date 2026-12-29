@@ -22,9 +22,14 @@ LinePolygonsCrossings::Crossing::Crossing(const size_t poly_idx, const coord_t x
 
 bool LinePolygonsCrossings::calcScanlineCrossings(bool fail_on_unavoidable_obstacles)
 {
+    const bool use_aabbs = boundary_aabbs_ != nullptr && boundary_aabbs_->size() == boundary_.size();
     for (unsigned int poly_idx = 0; poly_idx < boundary_.size(); poly_idx++)
     {
         const Polygon& poly = boundary_[poly_idx];
+        if (poly.empty() || (use_aabbs && ! (*boundary_aabbs_)[poly_idx].hit(segment_aabb_)))
+        {
+            continue;
+        }
         Point2LL p0 = transformation_matrix_.apply(poly[poly.size() - 1]);
         for (unsigned int point_idx = 0; point_idx < poly.size(); point_idx++)
         {
@@ -76,8 +81,19 @@ bool LinePolygonsCrossings::lineSegmentCollidesWithBoundary()
     transformed_start_point_ = transformation_matrix_.apply(start_point_);
     transformed_end_point_ = transformation_matrix_.apply(end_point_);
 
-    for (const Polygon& poly : boundary_)
+    segment_aabb_ = AABB(start_point_, start_point_);
+    segment_aabb_.include(end_point_);
+    // Small margin guarantees integer rounding in PointMatrix::apply cannot cause false AABB misses.
+    segment_aabb_.expand(4);
+
+    const bool use_aabbs = boundary_aabbs_ != nullptr && boundary_aabbs_->size() == boundary_.size();
+    for (size_t poly_idx = 0; poly_idx < boundary_.size(); poly_idx++)
     {
+        const Polygon& poly = boundary_[poly_idx];
+        if (poly.empty() || (use_aabbs && ! (*boundary_aabbs_)[poly_idx].hit(segment_aabb_)))
+        {
+            continue;
+        }
         Point2LL p0 = transformation_matrix_.apply(poly.back());
         for (Point2LL p1_ : poly)
         {
