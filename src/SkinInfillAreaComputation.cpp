@@ -730,6 +730,40 @@ void SkinInfillAreaComputation::generateGradualInfill(SliceMeshStorage& mesh)
     }
 }
 
+// At a taper, subtracting the combined infill can leave a strip against the wall.
+// Infill overlap widens this strip and turns pattern crossings into isolated dots.
+static Shape subtractCombinedInfill(const Shape& infill, const Shape& combined, const Shape& inner_area, const coord_t line_width)
+{
+    Shape remaining = infill.difference(combined);
+    if (remaining.empty() || combined.empty())
+    {
+        return remaining;
+    }
+
+    // A combined pass may cover several lower densities. Only the area removed
+    // from this density can create a new strip.
+    const Shape removed = infill.intersection(combined);
+    if (removed.empty())
+    {
+        return remaining;
+    }
+
+    const Shape shared_edge = removed.offset(epsilon);
+    const Shape near_combined = removed.offset(line_width);
+    const Shape away_from_walls = inner_area.offset(-line_width + epsilon);
+    Shape result;
+    for (const auto& island : remaining.splitIntoParts())
+    {
+        // Only discard an island touching the cut and lying entirely within
+        // one line width of both the combined infill and the wall.
+        if (island.intersection(shared_edge).empty() || ! island.difference(near_combined).empty() || ! island.intersection(away_from_walls).empty())
+        {
+            result.push_back(island);
+        }
+    }
+    return result;
+}
+
 void SkinInfillAreaComputation::combineInfillLayers(SliceMeshStorage& mesh)
 {
     if (mesh.layers.empty() || mesh.layers.size() - 1 < mesh.settings.get<size_t>("top_layers")
@@ -748,6 +782,8 @@ void SkinInfillAreaComputation::combineInfillLayers(SliceMeshStorage& mesh)
     {
         return;
     }
+
+    const coord_t line_width = mesh.settings.get<coord_t>("infill_line_width");
 
     /* We need to round down the layer index we start at to the nearest
     divisible index. Otherwise we get some parts that have infill at divisible
@@ -806,8 +842,7 @@ void SkinInfillAreaComputation::combineInfillLayers(SliceMeshStorage& mesh)
                                  lower_density_idx++)
                             {
                                 std::vector<Shape>& lower_infill_area_per_combine = lower_layer_part.infill_area_per_combine_per_density[lower_density_idx];
-                                lower_infill_area_per_combine[0]
-                                    = lower_infill_area_per_combine[0].difference(intersection); // remove thickened area from lower (single thickness) layer
+                                lower_infill_area_per_combine[0] = subtractCombinedInfill(lower_infill_area_per_combine[0], intersection, lower_layer_part.inner_area, line_width);
                             }
                         }
                     }
