@@ -3390,7 +3390,6 @@ void FffGcodeWriter::processSkinPrintFeature(
     const coord_t small_area_width
         = forced_small_area_width.value_or((small_areas_on_surface || ! is_roofing_flooring) ? mesh.settings.get<coord_t>("small_skin_width") : line_width / 4);
     const auto& current_layer = mesh.layers[gcode_layer.getLayerNr()];
-    const auto& exposed_to_air = current_layer.top_surface.areas.unionPolygons(current_layer.bottom_surface);
 
     Infill infill_comp(
         pattern,
@@ -3416,17 +3415,8 @@ void FffGcodeWriter::processSkinPrintFeature(
         skip_some_zags,
         zag_skip_count,
         pocket_size);
-    infill_comp.generate(
-        skin_paths,
-        skin_polygons,
-        skin_lines,
-        mesh.settings,
-        gcode_layer.getLayerNr(),
-        SectionType::Skin,
-        nullptr,
-        nullptr,
-        nullptr,
-        small_areas_on_surface ? Shape() : exposed_to_air);
+    infill_comp
+        .generate(skin_paths, skin_polygons, skin_lines, mesh.settings, gcode_layer.getLayerNr(), SectionType::Skin, nullptr, nullptr, nullptr, current_layer.exposed_surface);
 
     // add paths
     if (! skin_polygons.empty() || ! skin_lines.empty() || ! skin_paths.empty())
