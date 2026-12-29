@@ -121,9 +121,10 @@ private:
     /*! Creates the polygons in layers.
      * \param[in] mesh The mesh which is analyzed.
      * \param[in] slicing_tolerance The way the slicing tolerance should be applied (Middle/Inclusive/Exclusive).
-     * \param[in, out] layers The polygon are created here.
+     * \param[in, out] layers The polygons are created here.
+     * \param[in, out] gap_sections Additional cross sections inside Exclusive layers, sorted by height.
      */
-    static void makePolygons(Mesh& mesh, types::SlicingTolerance slicing_tolerance, std::vector<SlicerLayer>& layers);
+    static void makePolygons(Mesh& mesh, types::SlicingTolerance slicing_tolerance, std::vector<SlicerLayer>& layers, std::vector<SlicerLayer>& gap_sections);
 
     /*! Creates a vector of layers and set their z value.
      * \param[in] mesh The mesh which is analyzed.
