@@ -4,6 +4,8 @@
 #include "InsetOrderOptimizer.h"
 
 #include <functional>
+#include <limits>
+#include <queue>
 #include <tuple>
 
 #include <range/v3/algorithm/max.hpp>
@@ -26,7 +28,6 @@
 #include "types/EZSeamType.h"
 #include "types/InsetDirection.h"
 #include "types/RetractBeforeOuterWall.h"
-#include "utils/actions/dfs.h"
 #include "utils/linear_alg_2d.h"
 
 namespace rg = ranges;
@@ -335,132 +336,138 @@ std::optional<size_t> InsetOrderOptimizer::insertSeamPoint(ExtrusionLine& closed
 
 InsetOrderOptimizer::value_type InsetOrderOptimizer::getRegionOrder(const std::vector<ExtrusionLine>& extrusion_lines, const bool outer_to_inner)
 {
-    if (extrusion_lines.empty())
+    const size_t line_count = extrusion_lines.size();
+    if (line_count == 0)
     {
         // Early out
         return {};
     }
 
-    // view on the extrusion lines, sorted by area
-    const std::vector<const ExtrusionLine*> sorted_extrusion_lines = [&extrusion_lines]()
+    struct LineInfo
     {
-        auto extrusion_lines_area = extrusion_lines | ranges::views::addressof
-                                  | ranges::views::transform(
-                                        [](const ExtrusionLine* line)
-                                        {
-                                            const Polygon poly = line->toPolygon();
-                                            AABB aabb;
-                                            aabb.include(poly);
-                                            return std::make_pair(line, aabb.area());
-                                        })
-                                  | ranges::to_vector;
+        size_t index;
+        AABB aabb;
+        coord_t area;
+    };
 
-        ranges::stable_sort(
-            extrusion_lines_area,
-            [](const auto& lhs, const auto& rhs)
-            {
-                return std::get<1>(lhs) < std::get<1>(rhs);
-            });
-
-        return extrusion_lines_area
-             | ranges::views::transform(
-                   [](const auto& pair)
-                   {
-                       return std::get<0>(pair);
-                   })
-             | ranges::to_vector;
-    }();
-
-    // graph will contain the parent-child relationships between the extrusion lines
-    // an edge is added for both the parent to child and child to parent relationship
-    std::unordered_multimap<const ExtrusionLine*, const ExtrusionLine*> graph;
-    // during the loop we maintain a list of invariant parents; these are the parents
-    // that we have found so far
-    std::unordered_set<const ExtrusionLine*> invariant_outer_parents;
-    for (const auto& extrusion_line : sorted_extrusion_lines)
+    std::vector<LineInfo> sorted_lines;
+    sorted_lines.reserve(line_count);
+    for (size_t i = 0; i < line_count; ++i)
     {
-        // Create a polygon representing the inner area of the extrusion line; any
-        // point inside this polygon is considered to the child of the extrusion line.
-        Shape hole_polygons;
-        if (extrusion_line->is_closed_)
+        AABB aabb;
+        for (const ExtrusionJunction& junction : extrusion_lines[i].junctions_)
         {
-            hole_polygons.push_back(extrusion_line->toPolygon());
+            aabb.include(junction.p_);
         }
+        sorted_lines.push_back({ i, aabb, aabb.area() });
+    }
 
-        if (hole_polygons.empty())
+    ranges::stable_sort(
+        sorted_lines,
+        [](const LineInfo& lhs, const LineInfo& rhs)
         {
-            invariant_outer_parents.emplace(extrusion_line);
+            return lhs.area < rhs.area;
+        });
+
+    // Undirected containment forest indexed by position in extrusion_lines.
+    // Every non-root polygon is matched to at most one smallest enclosing polygon, so each component is a tree.
+    std::vector<std::vector<size_t>> adj(line_count);
+    std::vector<std::pair<size_t, Point2LL>> invariant_outer_parents;
+    invariant_outer_parents.reserve(line_count);
+
+    for (const LineInfo& info : sorted_lines)
+    {
+        const ExtrusionLine& extrusion_line = extrusion_lines[info.index];
+        if (extrusion_line.junctions_.empty())
+        {
+            continue;
+        }
+        const Point2LL first_point = extrusion_line.junctions_[0].p_;
+
+        if (! extrusion_line.is_closed_)
+        {
+            invariant_outer_parents.emplace_back(info.index, first_point);
             continue;
         }
 
-        // go through all the invariant parents and see if they are inside the hole polygon
-        // if they are, then that means we have found a child for this extrusion line
-        std::vector<const ExtrusionLine*> removed_parent_invariants;
-        for (const ExtrusionLine* invariant_parent : invariant_outer_parents)
+        // Lazily materialize the polygon only if at least one invariant parent falls inside its AABB.
+        std::optional<Polygon> hole_polygon;
+        size_t write_idx = 0;
+        for (size_t read_idx = 0; read_idx < invariant_outer_parents.size(); ++read_idx)
         {
-            if (hole_polygons.inside(invariant_parent->junctions_[0].p_, false))
+            const auto& [parent_idx, parent_point] = invariant_outer_parents[read_idx];
+            if (info.aabb.contains(parent_point))
             {
-                // The root polygon is inside the location polygon. It is no longer a root in the graph we are building.
-                // Add this relationship (locator <-> root) to the graph, and remove root from roots.
-                graph.emplace(extrusion_line, invariant_parent);
-                graph.emplace(invariant_parent, extrusion_line);
-                removed_parent_invariants.emplace_back(invariant_parent);
+                if (! hole_polygon.has_value())
+                {
+                    hole_polygon.emplace(extrusion_line.toPolygon());
+                }
+                if (ClipperLib::PointInPolygon(parent_point, hole_polygon->getPoints()) == 1)
+                {
+                    // The root polygon is inside this polygon, so it is no longer a root in the containment forest.
+                    adj[info.index].push_back(parent_idx);
+                    adj[parent_idx].push_back(info.index);
+                    continue;
+                }
             }
+            invariant_outer_parents[write_idx++] = invariant_outer_parents[read_idx];
         }
-        for (const auto& node : removed_parent_invariants)
-        {
-            invariant_outer_parents.erase(node);
-        }
+        invariant_outer_parents.resize(write_idx);
 
-        // the current extrusion line is now an invariant parent
-        invariant_outer_parents.emplace(extrusion_line);
+        // The current extrusion line is now an invariant parent.
+        invariant_outer_parents.emplace_back(info.index, first_point);
     }
 
-    const std::vector<const ExtrusionLine*> outer_walls = extrusion_lines | ranges::views::filter(&ExtrusionLine::is_outer_wall) | ranges::views::addressof | ranges::to_vector;
+    // Multi-source BFS from all outer walls in their exact order in extrusion_lines.
+    // Because the containment graph is a forest, BFS distance equals unique-path DFS depth and FIFO level order
+    // breaks equal-distance ties in favor of the earliest outer wall in extrusion_lines.
+    constexpr size_t unvisited = std::numeric_limits<size_t>::max();
+    std::vector<size_t> parent_in_tree(line_count, unvisited);
+    std::vector<uint8_t> visited(line_count, 0);
+    std::queue<size_t> bfs_queue;
 
-    // find for each line the closest outer line, and store this in closest_outer_wall_line
-    std::unordered_map<const ExtrusionLine*, const ExtrusionLine*> closest_outer_wall_line;
-    std::unordered_map<const ExtrusionLine*, unsigned int> min_depth;
-    for (const ExtrusionLine* outer_wall : outer_walls)
+    for (size_t i = 0; i < line_count; ++i)
     {
-        const std::function<void(const ExtrusionLine*, const unsigned int)> update_nodes
-            = [&outer_wall, &min_depth, &closest_outer_wall_line](const ExtrusionLine* current_line, const unsigned int depth)
+        if (extrusion_lines[i].is_outer_wall())
         {
-            if (min_depth.find(current_line) == min_depth.end() || depth < min_depth[current_line])
-            {
-                min_depth[current_line] = depth;
-                closest_outer_wall_line[current_line] = outer_wall;
-            }
-        };
-        utils::actions::dfs_depth_state(outer_wall, graph, update_nodes);
+            visited[i] = 1;
+            bfs_queue.push(i);
+        }
     }
 
-    // for each of the outer walls, perform a dfs until we have found an extrusion line that is
-    // _not_ closest to the current outer wall, then stop the dfs traversal for that branch. For
-    // each extrusion $e$ traversed in the dfs, add an order constraint between to $e$ and the
-    // previous line in the dfs traversal of $e$.
+    while (! bfs_queue.empty())
+    {
+        const size_t current = bfs_queue.front();
+        bfs_queue.pop();
+        for (const size_t neighbour : adj[current])
+        {
+            if (! visited[neighbour])
+            {
+                visited[neighbour] = 1;
+                parent_in_tree[neighbour] = current;
+                bfs_queue.push(neighbour);
+            }
+        }
+    }
+
     std::unordered_multimap<const ExtrusionLine*, const ExtrusionLine*> order;
-    for (const ExtrusionLine* outer_wall : outer_walls)
+    order.reserve(line_count);
+    for (size_t i = 0; i < line_count; ++i)
     {
-        const std::function<void(const ExtrusionLine*, const ExtrusionLine*)> set_order_constraints
-            = [&order, &closest_outer_wall_line, &outer_wall, &outer_to_inner](const auto& current_line, const auto& parent_line)
+        if (parent_in_tree[i] == unvisited)
         {
-            // if the closest
-            if (closest_outer_wall_line[current_line] == outer_wall && parent_line != nullptr)
-            {
-                // flip the key values if we want to print from inner to outer walls
-                if (outer_to_inner)
-                {
-                    order.insert(std::make_pair(parent_line, current_line));
-                }
-                else
-                {
-                    order.insert(std::make_pair(current_line, parent_line));
-                }
-            }
-        };
-
-        utils::actions::dfs_parent_state(outer_wall, graph, set_order_constraints);
+            continue;
+        }
+        const ExtrusionLine* parent_line = &extrusion_lines[parent_in_tree[i]];
+        const ExtrusionLine* current_line = &extrusion_lines[i];
+        if (outer_to_inner)
+        {
+            order.emplace(parent_line, current_line);
+        }
+        else
+        {
+            order.emplace(current_line, parent_line);
+        }
     }
 
     return order;

@@ -490,32 +490,28 @@ protected:
         const std::function<std::nullptr_t(const Path, const std::nullptr_t)> handle_node
             = [&current_position, &optimized_order, &order_requirements, &num_incoming_edges, this](const Path current_node, [[maybe_unused]] const std::nullptr_t state)
         {
-            // We should make map from node <-> path for this stuff
-            for (const auto& path : paths_)
+            const auto path_it = vertices_to_paths_.find(current_node);
+            if (path_it != vertices_to_paths_.end())
             {
-                if (path.vertices_ == current_node)
+                const OrderablePath& path = *path_it->second;
+                if (path.is_closed_)
                 {
-                    if (path.is_closed_)
-                    {
-                        current_position = (*path.converted_)[path.start_vertex_]; // We end where we started.
-                    }
-                    else
-                    {
-                        // Pick the other end from where we started.
-                        current_position = path.start_vertex_ == 0 ? path.converted_->back() : path.converted_->front();
-                    }
+                    current_position = (*path.converted_)[path.start_vertex_]; // We end where we started.
+                }
+                else
+                {
+                    // Pick the other end from where we started.
+                    current_position = path.start_vertex_ == 0 ? path.converted_->back() : path.converted_->front();
+                }
 
-                    // Add to optimized order
-                    optimized_order.push_back(path);
+                // Add to optimized order
+                optimized_order.push_back(path);
 
-                    // update incoming edges of neighbours since this path is handled
-                    const auto& [neighbour_begin, neighbour_end] = order_requirements.equal_range(path.vertices_);
-                    for (const auto& [_, neighbour] : ranges::make_subrange(neighbour_begin, neighbour_end))
-                    {
-                        num_incoming_edges.find(neighbour)->second--;
-                    }
-
-                    break;
+                // update incoming edges of neighbours since this path is handled
+                const auto& [neighbour_begin, neighbour_end] = order_requirements.equal_range(path.vertices_);
+                for (const auto& [_, neighbour] : ranges::make_subrange(neighbour_begin, neighbour_end))
+                {
+                    num_incoming_edges.find(neighbour)->second--;
                 }
             }
 
