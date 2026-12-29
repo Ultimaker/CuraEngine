@@ -75,6 +75,12 @@ public:
     const std::vector<types::geometry::VariableWidthLines>& getToolPaths();
 
     /*!
+     * Moves out the generated toolpaths, generating them first if needed.
+     * Avoids deep-copying when the WallToolPaths instance is about to be discarded.
+     */
+    std::vector<types::geometry::VariableWidthLines> extractToolPaths();
+
+    /*!
      * Alternate 'get', for when the vector that'll be inserted in already exists.
      * \param paths The already existing (or empty) paths these new toolpaths are pushed into. Binned by inset_idx.
      */
@@ -100,6 +106,12 @@ public:
      * \return The inner contour of the generated walls.
      */
     const types::geometry::Shape& getInnerContour();
+
+    /*!
+     * Moves out the inner contour, generating walls first if needed.
+     * Avoids deep-copying when the WallToolPaths instance is about to be discarded.
+     */
+    types::geometry::Shape extractInnerContour();
 
     /*!
      * Removes empty paths from the toolpaths

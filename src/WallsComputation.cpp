@@ -89,8 +89,8 @@ void WallsComputation::generateWalls(SliceLayerPart* part, SectionType section_t
     else
     {
         WallToolPaths wall_tool_paths(part->outline, line_width_0, line_width_x, wall_count, wall_0_inset, wall_x_inset, settings_, layer_nr_, section_type);
-        part->wall_toolpaths = wall_tool_paths.getToolPaths();
-        part->inner_area = wall_tool_paths.getInnerContour();
+        part->wall_toolpaths = wall_tool_paths.extractToolPaths();
+        part->inner_area = wall_tool_paths.extractInnerContour();
     }
 
     part->outline = SingleShape{ Simplify(settings_).polygon(part->outline) };

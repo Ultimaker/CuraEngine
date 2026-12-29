@@ -92,14 +92,9 @@ struct ExtrusionLine
     {
     }
 
-    ExtrusionLine& operator=(ExtrusionLine&& other)
-    {
-        junctions_ = std::move(other.junctions_);
-        inset_idx_ = other.inset_idx_;
-        is_odd_ = other.is_odd_;
-        is_closed_ = other.is_closed_;
-        return *this;
-    }
+    ExtrusionLine(ExtrusionLine&& other) noexcept = default;
+
+    ExtrusionLine& operator=(ExtrusionLine&& other) noexcept = default;
 
     ExtrusionLine& operator=(const ExtrusionLine& other)
     {
@@ -174,7 +169,7 @@ struct ExtrusionLine
     template<typename... Args>
     void emplace_back(Args&&... args)
     {
-        junctions_.emplace_back(args...);
+        junctions_.emplace_back(std::forward<Args>(args)...);
     }
 
     void remove(unsigned int index)
@@ -216,6 +211,7 @@ struct ExtrusionLine
     types::geometry::Polygon toPolygon() const
     {
         types::geometry::Polygon ret;
+        ret.reserve(junctions_.size());
 
         for (const ExtrusionJunction& j : junctions_)
             ret.push_back(j.p_);

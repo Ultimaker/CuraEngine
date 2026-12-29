@@ -79,21 +79,21 @@ bool PolylineStitcher<OpenLinesSet, ClosedLinesSet, OpenPolyline, Point2LL>::isO
 }
 
 template<>
-void ExtrusionLineStitcher::pushToClosedResult(VariableWidthLines& result_polygons, const ExtrusionLine& polyline)
+void ExtrusionLineStitcher::pushToClosedResult(VariableWidthLines& result_polygons, ExtrusionLine&& polyline)
 {
-    result_polygons.push_back(polyline);
+    result_polygons.emplace_back(std::move(polyline));
 }
 
 template<>
-void OpenPolylineStitcher::pushToClosedResult(Shape& result_polygons, const OpenPolyline& polyline)
+void OpenPolylineStitcher::pushToClosedResult(Shape& result_polygons, OpenPolyline&& polyline)
 {
-    result_polygons.emplace_back(polyline.getPoints(), true);
+    result_polygons.emplace_back(std::move(polyline.getPoints()), true);
 }
 
 template<>
-void PolylineStitcher<OpenLinesSet, ClosedLinesSet, OpenPolyline, Point2LL>::pushToClosedResult(ClosedLinesSet& result_polygons, const OpenPolyline& polyline)
+void PolylineStitcher<OpenLinesSet, ClosedLinesSet, OpenPolyline, Point2LL>::pushToClosedResult(ClosedLinesSet& result_polygons, OpenPolyline&& polyline)
 {
-    result_polygons.emplace_back(polyline.getPoints(), true);
+    result_polygons.emplace_back(std::move(polyline.getPoints()), true);
 }
 
 template<typename InputPaths, typename OutputPaths, typename Path, typename Junction>
@@ -116,12 +116,13 @@ void PolylineStitcher<InputPaths, OutputPaths, Path, Junction>::stitch(
     // populate grid
     for (size_t line_idx = 0; line_idx < lines.size(); line_idx++)
     {
-        const auto line = lines[line_idx];
+        const auto& line = lines[line_idx];
         grid.insert(PathsPointIndex<InputPaths>(&lines, line_idx, 0));
         grid.insert(PathsPointIndex<InputPaths>(&lines, line_idx, line.size() - 1));
     }
 
     std::vector<bool> processed(lines.size(), false);
+    const int64_t snap_distance2 = static_cast<int64_t>(snap_distance) * snap_distance;
 
     for (size_t line_idx = 0; line_idx < lines.size(); line_idx++)
     {
@@ -130,7 +131,7 @@ void PolylineStitcher<InputPaths, OutputPaths, Path, Junction>::stitch(
             continue;
         }
         processed[line_idx] = true;
-        const auto line = lines[line_idx];
+        const auto& line = lines[line_idx];
         bool should_close = isOdd(line);
 
         Path chain = line;
@@ -145,78 +146,80 @@ void PolylineStitcher<InputPaths, OutputPaths, Path, Junction>::stitch(
 
             while (true)
             {
-                Point2LL from = make_point(chain.back());
+                const Point2LL from = make_point(chain.back());
+                const Point2LL chain_front = make_point(chain.front());
 
                 PathsPointIndex<InputPaths> closest;
                 coord_t closest_distance = std::numeric_limits<coord_t>::max();
                 grid.processNearby(
                     from,
                     max_stitch_distance,
-                    std::function<bool(const PathsPointIndex<InputPaths>&)>(
-                        [from,
-                         &chain,
-                         &closest,
-                         &closest_is_closing_polygon,
-                         &closest_distance,
-                         &processed,
-                         &chain_length,
-                         go_in_reverse_direction,
-                         max_stitch_distance,
-                         snap_distance,
-                         should_close](const PathsPointIndex<InputPaths>& nearby) -> bool
+                    [from,
+                     chain_front,
+                     &chain,
+                     &closest,
+                     &closest_is_closing_polygon,
+                     &closest_distance,
+                     &processed,
+                     &chain_length,
+                     go_in_reverse_direction,
+                     max_stitch_distance,
+                     snap_distance,
+                     snap_distance2,
+                     should_close](const PathsPointIndex<InputPaths>& nearby) -> bool
+                    {
+                        bool is_closing_segment = false;
+                        coord_t dist = types::geometry::vSize(nearby.p() - from);
+                        if (dist > max_stitch_distance)
                         {
-                            bool is_closing_segment = false;
-                            coord_t dist = types::geometry::vSize(nearby.p() - from);
-                            if (dist > max_stitch_distance)
+                            return true; // keep looking
+                        }
+                        if (types::geometry::vSize2(nearby.p() - chain_front) < snap_distance2)
+                        {
+                            if (chain_length + dist < 3 * max_stitch_distance // prevent closing of small poly, cause it might be able to continue making a larger polyline
+                                || chain.size() <= 2) // don't make 2 vert polygons
                             {
-                                return true; // keep looking
+                                return true; // look for a better next line
                             }
-                            if (types::geometry::vSize2(nearby.p() - make_point(chain.front())) < snap_distance * snap_distance)
+                            is_closing_segment = true;
+                            if (! should_close)
                             {
-                                if (chain_length + dist < 3 * max_stitch_distance // prevent closing of small poly, cause it might be able to continue making a larger polyline
-                                    || chain.size() <= 2) // don't make 2 vert polygons
-                                {
-                                    return true; // look for a better next line
-                                }
-                                is_closing_segment = true;
-                                if (! should_close)
-                                {
-                                    dist += 10; // prefer continuing polyline over closing a polygon; avoids closed zigzags from being printed separately
-                                    // continue to see if closing segment is also the closest
-                                    // there might be a segment smaller than [max_stitch_distance] which closes the polygon better
-                                }
-                                else
-                                {
-                                    dist -= 10; // Prefer closing the polygon if it's 100% even lines. Used to create closed contours.
-                                    // Continue to see if closing segment is also the closest.
-                                }
+                                dist += 10; // prefer continuing polyline over closing a polygon; avoids closed zigzags from being printed separately
+                                // continue to see if closing segment is also the closest
+                                // there might be a segment smaller than [max_stitch_distance] which closes the polygon better
                             }
-                            else if (processed[nearby.poly_idx_])
-                            { // it was already moved to output
-                                return true; // keep looking for a connection
-                            }
-                            bool nearby_would_be_reversed = nearby.point_idx_ != 0;
-                            nearby_would_be_reversed = nearby_would_be_reversed != go_in_reverse_direction; // flip nearby_would_be_reversed when searching in the reverse direction
-                            if (! canReverse(nearby) && nearby_would_be_reversed)
-                            { // connecting the segment would reverse the polygon direction
-                                return true; // keep looking for a connection
-                            }
-                            if (! canConnect(chain, (*nearby.polygons_)[nearby.poly_idx_]))
+                            else
                             {
-                                return true; // keep looking for a connection
+                                dist -= 10; // Prefer closing the polygon if it's 100% even lines. Used to create closed contours.
+                                // Continue to see if closing segment is also the closest.
                             }
-                            if (dist < closest_distance)
-                            {
-                                closest_distance = dist;
-                                closest = nearby;
-                                closest_is_closing_polygon = is_closing_segment;
-                            }
-                            if (dist < snap_distance)
-                            { // we have found a good enough next line
-                                return false; // stop looking for alternatives
-                            }
-                            return true; // keep processing elements
-                        }));
+                        }
+                        else if (processed[nearby.poly_idx_])
+                        { // it was already moved to output
+                            return true; // keep looking for a connection
+                        }
+                        bool nearby_would_be_reversed = nearby.point_idx_ != 0;
+                        nearby_would_be_reversed = nearby_would_be_reversed != go_in_reverse_direction; // flip nearby_would_be_reversed when searching in the reverse direction
+                        if (! canReverse(nearby) && nearby_would_be_reversed)
+                        { // connecting the segment would reverse the polygon direction
+                            return true; // keep looking for a connection
+                        }
+                        if (! canConnect(chain, (*nearby.polygons_)[nearby.poly_idx_]))
+                        {
+                            return true; // keep looking for a connection
+                        }
+                        if (dist < closest_distance)
+                        {
+                            closest_distance = dist;
+                            closest = nearby;
+                            closest_is_closing_polygon = is_closing_segment;
+                        }
+                        if (dist < snap_distance)
+                        { // we have found a good enough next line
+                            return false; // stop looking for alternatives
+                        }
+                        return true; // keep processing elements
+                    });
 
                 if (! closest.initialized() // we couldn't find any next line
                     || closest_is_closing_polygon // we closed the polygon
@@ -226,32 +229,33 @@ void PolylineStitcher<InputPaths, OutputPaths, Path, Junction>::stitch(
                 }
 
 
+                const auto& next_line = (*closest.polygons_)[closest.poly_idx_];
                 coord_t segment_dist = types::geometry::vSize(make_point(chain.back()) - closest.p());
                 assert(segment_dist <= max_stitch_distance + 10);
                 const size_t old_size = chain.size();
                 if (closest.point_idx_ == 0)
                 {
-                    auto start_pos = (*closest.polygons_)[closest.poly_idx_].begin();
+                    auto start_pos = next_line.begin();
                     if (segment_dist < snap_distance)
                     {
                         ++start_pos;
                     }
-                    chain.insert(chain.end(), start_pos, (*closest.polygons_)[closest.poly_idx_].end());
+                    chain.insert(chain.end(), start_pos, next_line.end());
                 }
                 else
                 {
-                    auto start_pos = (*closest.polygons_)[closest.poly_idx_].rbegin();
+                    auto start_pos = next_line.rbegin();
                     if (segment_dist < snap_distance)
                     {
                         ++start_pos;
                     }
-                    chain.insert(chain.end(), start_pos, (*closest.polygons_)[closest.poly_idx_].rend());
+                    chain.insert(chain.end(), start_pos, next_line.rend());
                 }
                 for (size_t i = old_size; i < chain.size(); ++i) // Update chain length.
                 {
                     chain_length += types::geometry::vSize(chain[i] - chain[i - 1]);
                 }
-                should_close = should_close & ! isOdd((*closest.polygons_)[closest.poly_idx_]); // If we connect an even to an odd line, we should no longer try to close it.
+                should_close = should_close & ! isOdd(next_line); // If we connect an even to an odd line, we should no longer try to close it.
                 assert(! processed[closest.poly_idx_]);
                 processed[closest.poly_idx_] = true;
             }
@@ -269,7 +273,7 @@ void PolylineStitcher<InputPaths, OutputPaths, Path, Junction>::stitch(
         }
         if (closest_is_closing_polygon)
         {
-            pushToClosedResult(result_polygons, chain);
+            pushToClosedResult(result_polygons, std::move(chain));
         }
         else
         {
@@ -279,7 +283,7 @@ void PolylineStitcher<InputPaths, OutputPaths, Path, Junction>::stitch(
                 // the polyline isn't allowed to be reversed, so we re-reverse it.
                 chain.reverse();
             }
-            result_lines.emplace_back(chain);
+            result_lines.emplace_back(std::move(chain));
         }
     }
 }
