@@ -79,7 +79,8 @@ protected:
      * @param overhang_angle The angle at which we consider overhanging areas
      * @param prune_angle The angle of the generated lines overhang
      * @param straightening_angle The angle threshold for straightening the lines
-     * @param areas_per_layer For each layer, the infill aras to be filled
+     * @param areas_per_layer For each layer, the infill areas to be filled
+     * @param mesh The source of model walls, or nullptr for support infill
      */
     void generate(
         const types::coord_t layer_thickness,
@@ -89,7 +90,8 @@ protected:
         const types::AngleRadians& overhang_angle,
         const types::AngleRadians& prune_angle,
         const types::AngleRadians& straightening_angle,
-        const std::vector<types::geometry::Shape>& areas_per_layer);
+        const std::vector<types::geometry::Shape>& areas_per_layer,
+        const SliceMeshStorage* mesh = nullptr);
 
     /*!
      * Calculate the overhangs above the infill areas that need to be supported
