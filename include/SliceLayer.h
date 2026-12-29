@@ -36,12 +36,8 @@ public:
      */
     TopSurface top_surface;
 
-    /*!
-     * \brief The parts of the model that are exposed at the bottom(s) of the model.
-     *
-     * Note: Filled only when needed.
-     */
-    types::geometry::Shape bottom_surface;
+    //! Top and bottom surfaces where narrow skin must retain the normal skin pattern.
+    types::geometry::Shape exposed_surface;
 
     /*!
      * Get the all outlines of all layer parts in this layer.

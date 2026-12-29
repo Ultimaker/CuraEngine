@@ -881,12 +881,14 @@ void FffPolygonGenerator::processSkinsAndInfill(SliceMeshStorage& mesh, const La
 
     if (layer_nr >= 0 && ! mesh.settings.get<bool>("small_skin_on_surface"))
     {
-        // Generate the bottom surface.
-        mesh.layers[layer_nr].bottom_surface = mesh.layers[layer_nr].getOutlines();
+        SliceLayer& layer = mesh.layers[layer_nr];
+        Shape bottom_surface = layer.getOutlines();
         if (layer_nr > 0)
         {
-            mesh.layers[layer_nr].bottom_surface = mesh.layers[layer_nr].bottom_surface.difference(mesh.layers[layer_nr - 1].getOutlines());
+            bottom_surface = bottom_surface.difference(mesh.layers[layer_nr - 1].getOutlines());
         }
+        // All skin patches on this layer use the same exposed areas.
+        layer.exposed_surface = layer.top_surface.areas.unionPolygons(bottom_surface);
     }
 }
 
