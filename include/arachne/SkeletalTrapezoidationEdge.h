@@ -4,8 +4,8 @@
 #pragma once
 
 #include <cassert>
+#include <cstdint>
 #include <list>
-#include <memory>
 #include <vector>
 
 #include "types/geometry/ExtrusionJunction.h"
@@ -16,12 +16,18 @@ namespace curaengine::arachne
 class SkeletalTrapezoidationEdge
 {
 private:
-    enum class Central : int
+    enum class Central : int8_t
     {
         Unknown = -1,
         No = 0,
         Yes = 1
     };
+
+    static constexpr uint8_t flag_removed = 1U << 0;
+    static constexpr uint8_t flag_has_transitions = 1U << 1;
+    static constexpr uint8_t flag_has_extrusion_junctions = 1U << 2;
+    static constexpr uint8_t flag_quad_processed = 1U << 3;
+    static constexpr uint8_t flag_odd_passed = 1U << 4;
 
 public:
     /*!
@@ -56,7 +62,7 @@ public:
         }
     };
 
-    enum class EdgeType : int
+    enum class EdgeType : int8_t
     {
         Normal = 0, // from voronoi diagram
         ExtraVd = 1, // introduced to voronoi diagram in order to make the gMAT
@@ -88,51 +94,105 @@ public:
         return is_central != Central::Unknown;
     }
 
+    bool isRemoved() const
+    {
+        return (flags_ & flag_removed) != 0U;
+    }
+    void markRemoved()
+    {
+        flags_ |= flag_removed;
+    }
+
+    bool isQuadProcessed() const
+    {
+        return (flags_ & flag_quad_processed) != 0U;
+    }
+    void markQuadProcessed()
+    {
+        flags_ |= flag_quad_processed;
+    }
+    void clearQuadProcessed()
+    {
+        flags_ &= static_cast<uint8_t>(~flag_quad_processed);
+    }
+
+    bool isOddPassed() const
+    {
+        return (flags_ & flag_odd_passed) != 0U;
+    }
+    void markOddPassed()
+    {
+        flags_ |= flag_odd_passed;
+    }
+    void clearOddPassed()
+    {
+        flags_ &= static_cast<uint8_t>(~flag_odd_passed);
+    }
+
     bool hasTransitions(bool ignore_empty = false) const
     {
-        return transitions_.use_count() > 0 && (ignore_empty || ! transitions_.lock()->empty());
+        return (flags_ & flag_has_transitions) != 0U && (ignore_empty || ! primary_ptr_.transitions_->empty());
     }
-    void setTransitions(std::shared_ptr<std::list<TransitionMiddle>>& storage)
+    void setTransitions(std::list<TransitionMiddle>* storage)
     {
-        transitions_ = storage;
+        flags_ &= static_cast<uint8_t>(~(flag_has_transitions | flag_has_extrusion_junctions));
+        primary_ptr_.transitions_ = storage;
+        if (storage != nullptr)
+        {
+            flags_ |= flag_has_transitions;
+        }
     }
-    std::shared_ptr<std::list<TransitionMiddle>> getTransitions()
+    std::list<TransitionMiddle>* getTransitions()
     {
-        return transitions_.lock();
+        return (flags_ & flag_has_transitions) != 0U ? primary_ptr_.transitions_ : nullptr;
     }
 
     bool hasTransitionEnds(bool ignore_empty = false) const
     {
-        return transition_ends_.use_count() > 0 && (ignore_empty || ! transition_ends_.lock()->empty());
+        return transition_ends_ != nullptr && (ignore_empty || ! transition_ends_->empty());
     }
-    void setTransitionEnds(std::shared_ptr<std::list<TransitionEnd>>& storage)
+    void setTransitionEnds(std::list<TransitionEnd>* storage)
     {
         transition_ends_ = storage;
     }
-    std::shared_ptr<std::list<TransitionEnd>> getTransitionEnds()
+    std::list<TransitionEnd>* getTransitionEnds()
     {
-        return transition_ends_.lock();
+        return transition_ends_;
     }
 
     bool hasExtrusionJunctions(bool ignore_empty = false) const
     {
-        return extrusion_junctions_.use_count() > 0 && (ignore_empty || ! extrusion_junctions_.lock()->empty());
+        return (flags_ & flag_has_extrusion_junctions) != 0U && (ignore_empty || ! primary_ptr_.extrusion_junctions_->empty());
     }
-    void setExtrusionJunctions(std::shared_ptr<types::geometry::LineJunctions>& storage)
+    void setExtrusionJunctions(types::geometry::LineJunctions* storage)
     {
-        extrusion_junctions_ = storage;
+        flags_ &= static_cast<uint8_t>(~(flag_has_transitions | flag_has_extrusion_junctions));
+        primary_ptr_.extrusion_junctions_ = storage;
+        if (storage != nullptr)
+        {
+            flags_ |= flag_has_extrusion_junctions;
+        }
     }
-    std::shared_ptr<types::geometry::LineJunctions> getExtrusionJunctions() const
+    types::geometry::LineJunctions* getExtrusionJunctions() const
     {
-        return const_cast<SkeletalTrapezoidationEdge*>(this)->extrusion_junctions_.lock();
+        return (flags_ & flag_has_extrusion_junctions) != 0U ? primary_ptr_.extrusion_junctions_ : nullptr;
     }
 
     Central is_central; //! whether the edge is significant; whether the source segments have a sharp angle; -1 is unknown
 
 private:
-    std::weak_ptr<std::list<TransitionMiddle>> transitions_;
-    std::weak_ptr<std::list<TransitionEnd>> transition_ends_;
-    std::weak_ptr<types::geometry::LineJunctions> extrusion_junctions_;
+    uint8_t flags_{ 0 };
+    // transitions_ is only live during generateTransitioningRibs() and extrusion_junctions_ only during generateSegments().
+    union PrimaryStorage
+    {
+        std::list<TransitionMiddle>* transitions_;
+        types::geometry::LineJunctions* extrusion_junctions_;
+        constexpr PrimaryStorage()
+            : transitions_(nullptr)
+        {
+        }
+    } primary_ptr_;
+    std::list<TransitionEnd>* transition_ends_{ nullptr };
 };
 
 

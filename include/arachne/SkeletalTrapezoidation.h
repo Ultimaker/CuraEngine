@@ -3,9 +3,9 @@
 
 #pragma once
 
-#include <memory>
-#include <unordered_map>
+#include <deque>
 #include <utility>
+#include <vector>
 
 #include <boost/polygon/voronoi.hpp>
 
@@ -56,7 +56,7 @@ class SkeletalTrapezoidation
     using TransitionEnd = SkeletalTrapezoidationEdge::TransitionEnd;
 
     template<typename T>
-    using ptr_vector_t = std::vector<std::shared_ptr<T>>;
+    using arena_t = std::deque<T>;
 
     types::AngleRadians transitioning_angle_; //!< How pointy a region should be before we apply the method. Equals 180* - limit_bisector_angle
     types::coord_t discretization_step_size_; //!< approximate size of segments when parabolic VD edges get discretized (and vertex-vertex edges)
@@ -145,11 +145,16 @@ protected:
     };
 
     /*!
-     * mapping each voronoi VD edge to the corresponding halfedge HE edge
-     * In case the result segment is discretized, we map the VD edge to the *last* HE edge
+     * Flat lookup arrays mapping Boost Voronoi edges/vertices to half-edge graph edges/nodes
+     * during constructFromPolygons(), indexed by pointer offset into the contiguous Voronoi storage.
      */
-    std::unordered_map<vd_t::edge_type*, edge_t*> vd_edge_to_he_edge_;
-    std::unordered_map<vd_t::vertex_type*, node_t*> vd_node_to_he_node_;
+    struct VoronoiTransferContext
+    {
+        const vd_t::edge_type* edges_base;
+        const vd_t::vertex_type* vertices_base;
+        std::vector<edge_t*> vd_edge_to_he_edge;
+        std::vector<node_t*> vd_node_to_he_node;
+    };
 
     /*!
      * Compute the skeletal trapezoidation decomposition of the input shape.
@@ -166,7 +171,10 @@ protected:
      */
     void constructFromPolygons(const types::geometry::Shape& polys);
 
-    node_t& makeNode(vd_t::vertex_type& vd_node, types::geometry::Point2LL p); //!< Get the node which the VD node maps to, or create a new mapping if there wasn't any yet.
+    node_t& makeNode(
+        vd_t::vertex_type& vd_node,
+        types::geometry::Point2LL p,
+        VoronoiTransferContext& ctx); //!< Get the node which the VD node maps to, or create a new mapping if there wasn't any yet.
 
     /*!
      * (Eventual) returned 'polylines per index' result (from generateToolpaths):
@@ -187,7 +195,8 @@ protected:
         types::geometry::Point2LL& start_source_point,
         types::geometry::Point2LL& end_source_point,
         const std::vector<types::geometry::Point2LL>& points,
-        const std::vector<Segment>& segments);
+        const std::vector<Segment>& segments,
+        VoronoiTransferContext& ctx);
 
     /*!
      * Discretize a Voronoi edge that represents the medial axis of a vertex-
@@ -349,7 +358,7 @@ protected:
      * returned via the output parameter.
      * \param[out] edge_transitions A list of transitions that were generated.
      */
-    void generateTransitionMids(ptr_vector_t<std::list<TransitionMiddle>>& edge_transitions);
+    void generateTransitionMids(arena_t<std::list<TransitionMiddle>>& edge_transitions);
 
     /*!
      * Removes some transition middle points.
@@ -404,12 +413,12 @@ protected:
      * Generate the endpoints of all transitions for all edges in the graph.
      * \param[out] edge_transition_ends The resulting transition endpoints.
      */
-    void generateAllTransitionEnds(ptr_vector_t<std::list<TransitionEnd>>& edge_transition_ends);
+    void generateAllTransitionEnds(arena_t<std::list<TransitionEnd>>& edge_transition_ends);
 
     /*!
      * Also set the rest values at nodes in between the transition ends
      */
-    void applyTransitions(ptr_vector_t<std::list<TransitionEnd>>& edge_transition_ends);
+    void applyTransitions(arena_t<std::list<TransitionEnd>>& edge_transition_ends);
 
     /*!
      * Create extra edges along all edges, where it needs to transition from one
@@ -432,7 +441,7 @@ protected:
      * \param[out] edge_transition_ends A list of endpoints to add the new
      * endpoints to.
      */
-    void generateTransitionEnds(edge_t& edge, types::coord_t mid_R, types::coord_t transition_lower_bead_count, ptr_vector_t<std::list<TransitionEnd>>& edge_transition_ends);
+    void generateTransitionEnds(edge_t& edge, types::coord_t mid_R, types::coord_t transition_lower_bead_count, arena_t<std::list<TransitionEnd>>& edge_transition_ends);
 
     /*!
      * Compute a single endpoint of a transition.
@@ -462,7 +471,7 @@ protected:
         types::Ratio start_rest,
         types::Ratio end_rest,
         types::coord_t transition_lower_bead_count,
-        ptr_vector_t<std::list<TransitionEnd>>& edge_transition_ends);
+        arena_t<std::list<TransitionEnd>>& edge_transition_ends);
 
     /*!
      * Determines whether an edge is going downwards or upwards in the graph.
@@ -532,7 +541,7 @@ protected:
      * \param upward_quad_mids all upward halfedges of the inner skeletal edges (not directly connected to the outline) sorted on their highest [distance_to_boundary]. Higher dist
      * first.
      */
-    void propagateBeadingsUpward(std::vector<edge_t*>& upward_quad_mids, ptr_vector_t<BeadingPropagation>& node_beadings);
+    void propagateBeadingsUpward(std::vector<edge_t*>& upward_quad_mids, arena_t<BeadingPropagation>& node_beadings);
 
     /*!
      * propagate beading info from higher R nodes to lower R nodes
@@ -546,12 +555,12 @@ protected:
      * \param upward_quad_mids all upward halfedges of the inner skeletal edges (not directly connected to the outline) sorted on their highest [distance_to_boundary]. Higher dist
      * first.
      */
-    void propagateBeadingsDownward(std::vector<edge_t*>& upward_quad_mids, ptr_vector_t<BeadingPropagation>& node_beadings);
+    void propagateBeadingsDownward(std::vector<edge_t*>& upward_quad_mids, arena_t<BeadingPropagation>& node_beadings);
 
     /*!
-     * Subroutine of \ref propagateBeadingsDownward(std::vector<edge_t*>&, ptr_vector_t<BeadingPropagation>&)
+     * Subroutine of \ref propagateBeadingsDownward(std::vector<edge_t*>&, arena_t<BeadingPropagation>&)
      */
-    void propagateBeadingsDownward(edge_t* edge_to_peak, ptr_vector_t<BeadingPropagation>& node_beadings);
+    void propagateBeadingsDownward(edge_t* edge_to_peak, arena_t<BeadingPropagation>& node_beadings);
 
     /*!
      * Find a beading in between two other beadings.
@@ -594,7 +603,7 @@ protected:
      * \param node_beadings A list of all beadings for nodes.
      * \return The beading of that node.
      */
-    std::shared_ptr<BeadingPropagation> getOrCreateBeading(node_t* node, ptr_vector_t<BeadingPropagation>& node_beadings);
+    BeadingPropagation* getOrCreateBeading(node_t* node, arena_t<BeadingPropagation>& node_beadings);
 
     /*!
      * In case we cannot find the beading of a node, get a beading from the
@@ -605,13 +614,13 @@ protected:
      * \return A beading for the node, or ``nullptr`` if there is no node nearby
      * with a beading.
      */
-    std::shared_ptr<BeadingPropagation> getNearestBeading(node_t* node, types::coord_t max_dist);
+    BeadingPropagation* getNearestBeading(node_t* node, types::coord_t max_dist);
 
     /*!
      * generate junctions for each bone
      * \param edge_to_junctions junctions ordered high R to low R
      */
-    void generateJunctions(ptr_vector_t<BeadingPropagation>& node_beadings, ptr_vector_t<types::geometry::LineJunctions>& edge_junctions);
+    void generateJunctions(arena_t<BeadingPropagation>& node_beadings, arena_t<types::geometry::LineJunctions>& edge_junctions);
 
     /*!
      * Add a new toolpath segment, defined between two extrusion-juntions.
@@ -634,7 +643,7 @@ protected:
     /*!
      * connect junctions in each quad
      */
-    void connectJunctions(ptr_vector_t<types::geometry::LineJunctions>& edge_junctions);
+    void connectJunctions();
 
     /*!
      * Genrate small segments for local maxima where the beading would only result in a single bead
