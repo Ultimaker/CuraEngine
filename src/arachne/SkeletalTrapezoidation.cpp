@@ -7,7 +7,6 @@
 #include <queue>
 #include <sstream>
 #include <stack>
-#include <unordered_set>
 
 #include <range/v3/algorithm/find_if.hpp>
 #include <scripta/logger.h>
@@ -35,19 +34,21 @@ using types::operator""_r;
 constexpr int skeletal_trapezoidation_bead_search_max = 1000;
 
 
-SkeletalTrapezoidation::node_t& SkeletalTrapezoidation::makeNode(vd_t::vertex_type& vd_node, Point2LL p)
+SkeletalTrapezoidation::node_t& SkeletalTrapezoidation::makeNode(vd_t::vertex_type& vd_node, Point2LL p, VoronoiTransferContext& ctx)
 {
-    auto he_node_it = vd_node_to_he_node_.find(&vd_node);
-    if (he_node_it == vd_node_to_he_node_.end())
+    const size_t vd_node_idx = static_cast<size_t>(&vd_node - ctx.vertices_base);
+    assert(vd_node_idx < ctx.vd_node_to_he_node.size());
+    node_t*& mapped_node = ctx.vd_node_to_he_node[vd_node_idx];
+    if (mapped_node == nullptr)
     {
         graph_.nodes_.emplace_front(SkeletalTrapezoidationJoint(), p);
         node_t& node = graph_.nodes_.front();
-        vd_node_to_he_node_.emplace(&vd_node, &node);
+        mapped_node = &node;
         return node;
     }
     else
     {
-        return *he_node_it->second;
+        return *mapped_node;
     }
 }
 
@@ -59,16 +60,18 @@ void SkeletalTrapezoidation::transferEdge(
     Point2LL& start_source_point,
     Point2LL& end_source_point,
     const std::vector<Point2LL>& points,
-    const std::vector<Segment>& segments)
+    const std::vector<Segment>& segments,
+    VoronoiTransferContext& ctx)
 {
-    auto he_edge_it = vd_edge_to_he_edge_.find(vd_edge.twin());
-    if (he_edge_it != vd_edge_to_he_edge_.end())
+    const size_t twin_idx = static_cast<size_t>(vd_edge.twin() - ctx.edges_base);
+    assert(twin_idx < ctx.vd_edge_to_he_edge.size());
+    edge_t* source_twin = ctx.vd_edge_to_he_edge[twin_idx];
+    if (source_twin != nullptr)
     { // Twin segment(s) have already been made
-        edge_t* source_twin = he_edge_it->second;
-        assert(source_twin);
-        auto end_node_it = vd_node_to_he_node_.find(vd_edge.vertex1());
-        assert(end_node_it != vd_node_to_he_node_.end());
-        node_t* end_node = end_node_it->second;
+        const size_t end_node_idx = static_cast<size_t>(vd_edge.vertex1() - ctx.vertices_base);
+        assert(end_node_idx < ctx.vd_node_to_he_node.size());
+        node_t* end_node = ctx.vd_node_to_he_node[end_node_idx];
+        assert(end_node != nullptr);
         for (edge_t* twin = source_twin;; twin = twin->prev_->twin_->prev_)
         {
             if (! twin)
@@ -125,8 +128,8 @@ void SkeletalTrapezoidation::transferEdge(
         {
             spdlog::warn("Previous edge doesn't go anywhere.");
         }
-        node_t* v0
-            = (prev_edge) ? prev_edge->to_ : &makeNode(*vd_edge.vertex0(), from); // TODO: investigate whether boost:voronoi can produce multiple verts and violates consistency
+        node_t* v0 = (prev_edge) ? prev_edge->to_
+                                 : &makeNode(*vd_edge.vertex0(), from, ctx); // TODO: investigate whether boost:voronoi can produce multiple verts and violates consistency
         Point2LL p0 = discretized.front();
         for (size_t p1_idx = 1; p1_idx < discretized.size(); p1_idx++)
         {
@@ -139,7 +142,7 @@ void SkeletalTrapezoidation::transferEdge(
             }
             else
             {
-                v1 = &makeNode(*vd_edge.vertex1(), to);
+                v1 = &makeNode(*vd_edge.vertex1(), to, ctx);
             }
 
             graph_.edges_.emplace_front(SkeletalTrapezoidationEdge());
@@ -164,7 +167,9 @@ void SkeletalTrapezoidation::transferEdge(
             }
         }
         assert(prev_edge);
-        vd_edge_to_he_edge_.emplace(&vd_edge, prev_edge);
+        const size_t vd_edge_idx = static_cast<size_t>(&vd_edge - ctx.edges_base);
+        assert(vd_edge_idx < ctx.vd_edge_to_he_edge.size());
+        ctx.vd_edge_to_he_edge[vd_edge_idx] = prev_edge;
     }
 }
 
@@ -403,82 +408,106 @@ SkeletalTrapezoidation::SkeletalTrapezoidation(
 
 void SkeletalTrapezoidation::constructFromPolygons(const Shape& polys)
 {
-    vd_edge_to_he_edge_.clear();
-    vd_node_to_he_node_.clear();
-
-    std::vector<Point2LL> points; // Remains empty
-
-    std::vector<Segment> segments;
-    for (size_t poly_idx = 0; poly_idx < polys.size(); poly_idx++)
     {
-        const Polygon& poly = polys[poly_idx];
-        for (size_t point_idx = 0; point_idx < poly.size(); point_idx++)
+        std::vector<Point2LL> points; // Remains empty
+
+        size_t total_points = 0;
+        for (const Polygon& poly : polys)
         {
-            segments.emplace_back(&polys, poly_idx, point_idx);
+            total_points += poly.size();
         }
-    }
-
-    vd_t vonoroi_diagram;
-    construct_voronoi(segments.begin(), segments.end(), &vonoroi_diagram);
-
-    for (vd_t::cell_type cell : vonoroi_diagram.cells())
-    {
-        if (! cell.incident_edge())
-        { // There is no spoon
-            continue;
-        }
-        Point2LL start_source_point;
-        Point2LL end_source_point;
-        vd_t::edge_type* starting_vonoroi_edge = nullptr;
-        vd_t::edge_type* ending_vonoroi_edge = nullptr;
-        // Compute and store result in above variables
-
-        if (cell.contains_point())
+        std::vector<Segment> segments;
+        segments.reserve(total_points);
+        for (size_t poly_idx = 0; poly_idx < polys.size(); poly_idx++)
         {
-            const bool keep_going = computePointCellRange(cell, start_source_point, end_source_point, starting_vonoroi_edge, ending_vonoroi_edge, points, segments, polys);
-            if (! keep_going)
+            const Polygon& poly = polys[poly_idx];
+            for (size_t point_idx = 0; point_idx < poly.size(); point_idx++)
             {
-                continue;
+                segments.emplace_back(&polys, poly_idx, point_idx);
             }
         }
-        else
-        {
-            computeSegmentCellRange(cell, start_source_point, end_source_point, starting_vonoroi_edge, ending_vonoroi_edge, points, segments);
-        }
 
-        if (! starting_vonoroi_edge || ! ending_vonoroi_edge)
-        {
-            assert(false && "Each cell should start / end in a polygon vertex");
-            continue;
-        }
+        vd_t vonoroi_diagram;
+        construct_voronoi(segments.begin(), segments.end(), &vonoroi_diagram);
 
-        // Copy start to end edge to graph
-        edge_t* prev_edge = nullptr;
-        transferEdge(
-            start_source_point,
-            voronoi_utils::p(starting_vonoroi_edge->vertex1()),
-            *starting_vonoroi_edge,
-            prev_edge,
-            start_source_point,
-            end_source_point,
-            points,
-            segments);
-        node_t* starting_node = vd_node_to_he_node_[starting_vonoroi_edge->vertex0()];
-        starting_node->data_.distance_to_boundary_ = 0;
+        VoronoiTransferContext ctx{
+            vonoroi_diagram.edges().data(),
+            vonoroi_diagram.vertices().data(),
+            std::vector<edge_t*>(vonoroi_diagram.num_edges(), nullptr),
+            std::vector<node_t*>(vonoroi_diagram.num_vertices(), nullptr),
+        };
 
-        graph_.makeRib(prev_edge, start_source_point, end_source_point);
-        for (vd_t::edge_type* vd_edge = starting_vonoroi_edge->next(); vd_edge != ending_vonoroi_edge; vd_edge = vd_edge->next())
+        for (vd_t::cell_type cell : vonoroi_diagram.cells())
         {
-            assert(vd_edge->is_finite());
-            Point2LL v1 = voronoi_utils::p(vd_edge->vertex0());
-            Point2LL v2 = voronoi_utils::p(vd_edge->vertex1());
-            transferEdge(v1, v2, *vd_edge, prev_edge, start_source_point, end_source_point, points, segments);
+            if (! cell.incident_edge())
+            { // There is no spoon
+                continue;
+            }
+            Point2LL start_source_point;
+            Point2LL end_source_point;
+            vd_t::edge_type* starting_vonoroi_edge = nullptr;
+            vd_t::edge_type* ending_vonoroi_edge = nullptr;
+            // Compute and store result in above variables
+
+            if (cell.contains_point())
+            {
+                const bool keep_going = computePointCellRange(cell, start_source_point, end_source_point, starting_vonoroi_edge, ending_vonoroi_edge, points, segments, polys);
+                if (! keep_going)
+                {
+                    continue;
+                }
+            }
+            else
+            {
+                computeSegmentCellRange(cell, start_source_point, end_source_point, starting_vonoroi_edge, ending_vonoroi_edge, points, segments);
+            }
+
+            if (! starting_vonoroi_edge || ! ending_vonoroi_edge)
+            {
+                assert(false && "Each cell should start / end in a polygon vertex");
+                continue;
+            }
+
+            // Copy start to end edge to graph
+            edge_t* prev_edge = nullptr;
+            transferEdge(
+                start_source_point,
+                voronoi_utils::p(starting_vonoroi_edge->vertex1()),
+                *starting_vonoroi_edge,
+                prev_edge,
+                start_source_point,
+                end_source_point,
+                points,
+                segments,
+                ctx);
+            const size_t starting_node_idx = static_cast<size_t>(starting_vonoroi_edge->vertex0() - ctx.vertices_base);
+            assert(starting_node_idx < ctx.vd_node_to_he_node.size());
+            node_t* starting_node = ctx.vd_node_to_he_node[starting_node_idx];
+            starting_node->data_.distance_to_boundary_ = 0;
 
             graph_.makeRib(prev_edge, start_source_point, end_source_point);
-        }
+            for (vd_t::edge_type* vd_edge = starting_vonoroi_edge->next(); vd_edge != ending_vonoroi_edge; vd_edge = vd_edge->next())
+            {
+                assert(vd_edge->is_finite());
+                Point2LL v1 = voronoi_utils::p(vd_edge->vertex0());
+                Point2LL v2 = voronoi_utils::p(vd_edge->vertex1());
+                transferEdge(v1, v2, *vd_edge, prev_edge, start_source_point, end_source_point, points, segments, ctx);
 
-        transferEdge(voronoi_utils::p(ending_vonoroi_edge->vertex0()), end_source_point, *ending_vonoroi_edge, prev_edge, start_source_point, end_source_point, points, segments);
-        prev_edge->to_->data_.distance_to_boundary_ = 0;
+                graph_.makeRib(prev_edge, start_source_point, end_source_point);
+            }
+
+            transferEdge(
+                voronoi_utils::p(ending_vonoroi_edge->vertex0()),
+                end_source_point,
+                *ending_vonoroi_edge,
+                prev_edge,
+                start_source_point,
+                end_source_point,
+                points,
+                segments,
+                ctx);
+            prev_edge->to_->data_.distance_to_boundary_ = 0;
+        }
     }
 
     separatePointyQuadEndNodes();
@@ -498,7 +527,7 @@ void SkeletalTrapezoidation::constructFromPolygons(const Shape& polys)
 
 void SkeletalTrapezoidation::separatePointyQuadEndNodes()
 {
-    std::unordered_set<node_t*> visited_nodes;
+    constexpr coord_t visited_marker = -2;
     for (edge_t& edge : graph_.edges_)
     {
         if (edge.prev_)
@@ -506,9 +535,9 @@ void SkeletalTrapezoidation::separatePointyQuadEndNodes()
             continue;
         }
         edge_t* quad_start = &edge;
-        if (visited_nodes.find(quad_start->from_) == visited_nodes.end())
+        if (quad_start->from_->data_.bead_count_ != visited_marker)
         {
-            visited_nodes.emplace(quad_start->from_);
+            quad_start->from_->data_.bead_count_ = visited_marker;
         }
         else
         { // Needs to be duplicated
@@ -517,6 +546,13 @@ void SkeletalTrapezoidation::separatePointyQuadEndNodes()
             new_node->incident_edge_ = quad_start;
             quad_start->from_ = new_node;
             quad_start->twin_->to_ = new_node;
+        }
+    }
+    for (node_t& node : graph_.nodes_)
+    {
+        if (node.data_.bead_count_ == visited_marker)
+        {
+            node.data_.bead_count_ = -1;
         }
     }
 }
@@ -817,6 +853,10 @@ void SkeletalTrapezoidation::updateBeadCount()
     // Fix bead count at locally maximal R, also for central regions!! See TODO s in generateTransitionEnd(.)
     for (node_t& node : graph_.nodes_)
     {
+        if (node.data_.isRemoved())
+        {
+            continue;
+        }
         if (node.isLocalMaximum())
         {
             if (node.data_.distance_to_boundary_ < 0)
@@ -902,7 +942,21 @@ void SkeletalTrapezoidation::generateTransitioningRibs()
 {
     // Store the upward edges to the transitions.
     // We only store the halfedge for which the distance_to_boundary is higher at the end than at the beginning.
-    ptr_vector_t<std::list<TransitionMiddle>> edge_transitions;
+    arena_t<std::list<TransitionMiddle>> edge_transitions;
+    arena_t<std::list<TransitionEnd>> edge_transition_ends; // We only map the half edge in the upward direction. mapped items are not sorted
+    struct TransitionCleanupGuard
+    {
+        graph_t& graph;
+        ~TransitionCleanupGuard()
+        {
+            for (edge_t& edge : graph.edges_)
+            {
+                edge.data_.setTransitions(nullptr);
+                edge.data_.setTransitionEnds(nullptr);
+            }
+        }
+    } cleanup_guard{ graph_ };
+
     generateTransitionMids(edge_transitions);
 
     for (edge_t& edge : graph_.edges_)
@@ -915,15 +969,13 @@ void SkeletalTrapezoidation::generateTransitioningRibs()
 
     filterTransitionMids();
 
-    ptr_vector_t<std::list<TransitionEnd>> edge_transition_ends; // We only map the half edge in the upward direction. mapped items are not sorted
     generateAllTransitionEnds(edge_transition_ends);
 
     applyTransitions(edge_transition_ends);
-    // Note that the shared pointer lists will be out of scope and thus destroyed here, since the remaining refs are weak_ptr.
 }
 
 
-void SkeletalTrapezoidation::generateTransitionMids(ptr_vector_t<std::list<TransitionMiddle>>& edge_transitions)
+void SkeletalTrapezoidation::generateTransitionMids(arena_t<std::list<TransitionMiddle>>& edge_transitions)
 {
     for (edge_t& edge : graph_.edges_)
     {
@@ -986,13 +1038,13 @@ void SkeletalTrapezoidation::generateTransitionMids(ptr_vector_t<std::list<Trans
             {
                 spdlog::warn("Transition mid is out of bounds of the edge.");
             }
-            auto transitions = edge.data_.getTransitions();
+            auto* transitions = edge.data_.getTransitions();
             constexpr bool ignore_empty = true;
             assert((! edge.data_.hasTransitions(ignore_empty)) || mid_pos >= transitions->back().pos_);
             if (! edge.data_.hasTransitions(ignore_empty))
             {
-                edge_transitions.emplace_back(std::make_shared<std::list<TransitionMiddle>>());
-                edge.data_.setTransitions(edge_transitions.back()); // initialization
+                edge_transitions.emplace_back();
+                edge.data_.setTransitions(&edge_transitions.back()); // initialization
                 transitions = edge.data_.getTransitions();
             }
             transitions->emplace_back(mid_pos, transition_lower_bead_count, mid_R);
@@ -1198,7 +1250,7 @@ bool SkeletalTrapezoidation::filterEndOfCentralTransition(edge_t* edge_to_start,
     return should_dissolve;
 }
 
-void SkeletalTrapezoidation::generateAllTransitionEnds(ptr_vector_t<std::list<TransitionEnd>>& edge_transition_ends)
+void SkeletalTrapezoidation::generateAllTransitionEnds(arena_t<std::list<TransitionEnd>>& edge_transition_ends)
 {
     for (edge_t& edge : graph_.edges_)
     {
@@ -1218,7 +1270,7 @@ void SkeletalTrapezoidation::generateAllTransitionEnds(ptr_vector_t<std::list<Tr
     }
 }
 
-void SkeletalTrapezoidation::generateTransitionEnds(edge_t& edge, coord_t mid_pos, coord_t lower_bead_count, ptr_vector_t<std::list<TransitionEnd>>& edge_transition_ends)
+void SkeletalTrapezoidation::generateTransitionEnds(edge_t& edge, coord_t mid_pos, coord_t lower_bead_count, arena_t<std::list<TransitionEnd>>& edge_transition_ends)
 {
     const Point2LL a = edge.from_->p_;
     const Point2LL b = edge.to_->p_;
@@ -1263,7 +1315,7 @@ bool SkeletalTrapezoidation::generateTransitionEnd(
     Ratio start_rest,
     Ratio end_rest,
     coord_t lower_bead_count,
-    ptr_vector_t<std::list<TransitionEnd>>& edge_transition_ends)
+    arena_t<std::list<TransitionEnd>>& edge_transition_ends)
 {
     Point2LL a = edge.from_->p_;
     Point2LL b = edge.to_->p_;
@@ -1349,10 +1401,10 @@ bool SkeletalTrapezoidation::generateTransitionEnd(
         if (! upward_edge->data_.hasTransitionEnds())
         {
             // This edge doesn't have a data structure yet for the transition ends. Make one.
-            edge_transition_ends.emplace_back(std::make_shared<std::list<TransitionEnd>>());
-            upward_edge->data_.setTransitionEnds(edge_transition_ends.back());
+            edge_transition_ends.emplace_back();
+            upward_edge->data_.setTransitionEnds(&edge_transition_ends.back());
         }
-        auto transitions = upward_edge->data_.getTransitionEnds();
+        auto* transitions = upward_edge->data_.getTransitionEnds();
 
         // Add a transition to it (on the correct side).
         assert(ab_size == types::geometry::vSize(edge.twin_->from_->p_ - edge.twin_->to_->p_));
@@ -1423,7 +1475,7 @@ bool SkeletalTrapezoidation::isGoingDown(edge_t* outgoing, coord_t traveled_dist
     return has_recursed && is_only_going_down;
 }
 
-void SkeletalTrapezoidation::applyTransitions(ptr_vector_t<std::list<TransitionEnd>>& edge_transition_ends)
+void SkeletalTrapezoidation::applyTransitions(arena_t<std::list<TransitionEnd>>& edge_transition_ends)
 {
     for (edge_t& edge : graph_.edges_)
     {
@@ -1433,8 +1485,8 @@ void SkeletalTrapezoidation::applyTransitions(ptr_vector_t<std::list<TransitionE
             auto& twin_transition_ends = *edge.twin_->data_.getTransitionEnds();
             if (! edge.data_.hasTransitionEnds())
             {
-                edge_transition_ends.emplace_back(std::make_shared<std::list<TransitionEnd>>());
-                edge.data_.setTransitionEnds(edge_transition_ends.back());
+                edge_transition_ends.emplace_back();
+                edge.data_.setTransitionEnds(&edge_transition_ends.back());
             }
             auto& transition_ends = *edge.data_.getTransitionEnds();
             for (TransitionEnd& end : twin_transition_ends)
@@ -1624,20 +1676,37 @@ void SkeletalTrapezoidation::generateSegments()
             return a->to_->data_.distance_to_boundary_ > b->to_->data_.distance_to_boundary_;
         });
 
-    ptr_vector_t<BeadingPropagation> node_beadings;
+    arena_t<BeadingPropagation> node_beadings;
+    arena_t<LineJunctions> edge_junctions; // junctions ordered high R to low R
+    struct SegmentCleanupGuard
+    {
+        graph_t& graph;
+        ~SegmentCleanupGuard()
+        {
+            for (edge_t& edge : graph.edges_)
+            {
+                edge.data_.setExtrusionJunctions(nullptr);
+            }
+            for (node_t& node : graph.nodes_)
+            {
+                node.data_.setBeading(nullptr);
+            }
+        }
+    } cleanup_guard{ graph_ };
+
     { // Store beading
         for (node_t& node : graph_.nodes_)
         {
-            if (node.data_.bead_count_ <= 0)
+            if (node.data_.isRemoved() || node.data_.bead_count_ <= 0)
             {
                 continue;
             }
             if (node.data_.transition_ratio_ == 0)
             {
-                node_beadings.emplace_back(new BeadingPropagation(beading_strategy_.compute(node.data_.distance_to_boundary_ * 2, node.data_.bead_count_)));
-                node.data_.setBeading(node_beadings.back());
-                assert(node_beadings.back()->beading_.total_thickness == node.data_.distance_to_boundary_ * 2);
-                if (node_beadings.back()->beading_.total_thickness != node.data_.distance_to_boundary_ * 2)
+                node_beadings.emplace_back(beading_strategy_.compute(node.data_.distance_to_boundary_ * 2, node.data_.bead_count_));
+                node.data_.setBeading(&node_beadings.back());
+                assert(node_beadings.back().beading_.total_thickness == node.data_.distance_to_boundary_ * 2);
+                if (node_beadings.back().beading_.total_thickness != node.data_.distance_to_boundary_ * 2)
                 {
                     spdlog::warn("If transitioning to an endpoint (ratio 0), the node should be exactly in the middle.");
                 }
@@ -1647,10 +1716,11 @@ void SkeletalTrapezoidation::generateSegments()
                 Beading low_count_beading = beading_strategy_.compute(node.data_.distance_to_boundary_ * 2, node.data_.bead_count_);
                 Beading high_count_beading = beading_strategy_.compute(node.data_.distance_to_boundary_ * 2, node.data_.bead_count_ + 1);
                 Beading merged = interpolate(low_count_beading, 1.0 - node.data_.transition_ratio_, high_count_beading);
-                node_beadings.emplace_back(new BeadingPropagation(merged));
-                node.data_.setBeading(node_beadings.back());
-                assert(merged.total_thickness == node.data_.distance_to_boundary_ * 2);
-                if (merged.total_thickness != node.data_.distance_to_boundary_ * 2)
+                const coord_t merged_thickness = merged.total_thickness;
+                node_beadings.emplace_back(std::move(merged));
+                node.data_.setBeading(&node_beadings.back());
+                assert(merged_thickness == node.data_.distance_to_boundary_ * 2);
+                if (merged_thickness != node.data_.distance_to_boundary_ * 2)
                 {
                     spdlog::warn("If merging two beads, the new bead must be exactly in the middle.");
                 }
@@ -1662,10 +1732,9 @@ void SkeletalTrapezoidation::generateSegments()
 
     propagateBeadingsDownward(upward_quad_mids, node_beadings);
 
-    ptr_vector_t<LineJunctions> edge_junctions; // junctions ordered high R to low R
     generateJunctions(node_beadings, edge_junctions);
 
-    connectJunctions(edge_junctions);
+    connectJunctions();
 
     generateLocalMaximaSingleBeads();
 }
@@ -1694,7 +1763,7 @@ SkeletalTrapezoidation::edge_t* SkeletalTrapezoidation::getQuadMaxRedgeTo(edge_t
     return ret;
 }
 
-void SkeletalTrapezoidation::propagateBeadingsUpward(std::vector<edge_t*>& upward_quad_mids, ptr_vector_t<BeadingPropagation>& node_beadings)
+void SkeletalTrapezoidation::propagateBeadingsUpward(std::vector<edge_t*>& upward_quad_mids, arena_t<BeadingPropagation>& node_beadings)
 {
     for (auto upward_quad_mids_it = upward_quad_mids.rbegin(); upward_quad_mids_it != upward_quad_mids.rend(); ++upward_quad_mids_it)
     {
@@ -1717,16 +1786,16 @@ void SkeletalTrapezoidation::propagateBeadingsUpward(std::vector<edge_t*>& upwar
              || types::geometry::shorterThan(upward_edge->to_->p_ - upward_edge->from_->p_, central_filter_dist_))
             && "zero difference R edges should always be central");
         coord_t length = types::geometry::vSize(upward_edge->to_->p_ - upward_edge->from_->p_);
-        BeadingPropagation upper_beading = lower_beading;
+        node_beadings.emplace_back(lower_beading);
+        BeadingPropagation& upper_beading = node_beadings.back();
         upper_beading.dist_to_bottom_source_ += length;
         upper_beading.is_upward_propagated_only_ = true;
-        node_beadings.emplace_back(new BeadingPropagation(upper_beading));
-        upward_edge->to_->data_.setBeading(node_beadings.back());
+        upward_edge->to_->data_.setBeading(&upper_beading);
         assert(upper_beading.beading_.total_thickness <= upward_edge->to_->data_.distance_to_boundary_ * 2);
     }
 }
 
-void SkeletalTrapezoidation::propagateBeadingsDownward(std::vector<edge_t*>& upward_quad_mids, ptr_vector_t<BeadingPropagation>& node_beadings)
+void SkeletalTrapezoidation::propagateBeadingsDownward(std::vector<edge_t*>& upward_quad_mids, arena_t<BeadingPropagation>& node_beadings)
 {
     for (edge_t* upward_quad_mid : upward_quad_mids)
     {
@@ -1747,7 +1816,7 @@ void SkeletalTrapezoidation::propagateBeadingsDownward(std::vector<edge_t*>& upw
     }
 }
 
-void SkeletalTrapezoidation::propagateBeadingsDownward(edge_t* edge_to_peak, ptr_vector_t<BeadingPropagation>& node_beadings)
+void SkeletalTrapezoidation::propagateBeadingsDownward(edge_t* edge_to_peak, arena_t<BeadingPropagation>& node_beadings)
 {
     coord_t length = types::geometry::vSize(edge_to_peak->to_->p_ - edge_to_peak->from_->p_);
     BeadingPropagation& top_beading = *getOrCreateBeading(edge_to_peak->to_, node_beadings);
@@ -1760,10 +1829,10 @@ void SkeletalTrapezoidation::propagateBeadingsDownward(edge_t* edge_to_peak, ptr
 
     if (! edge_to_peak->from_->data_.hasBeading())
     { // Set new beading if there is no beading associated with the node yet
-        BeadingPropagation propagated_beading = top_beading;
+        node_beadings.emplace_back(top_beading);
+        BeadingPropagation& propagated_beading = node_beadings.back();
         propagated_beading.dist_from_top_source_ += length;
-        node_beadings.emplace_back(new BeadingPropagation(propagated_beading));
-        edge_to_peak->from_->data_.setBeading(node_beadings.back());
+        edge_to_peak->from_->data_.setBeading(&propagated_beading);
         assert(propagated_beading.beading_.total_thickness >= edge_to_peak->from_->data_.distance_to_boundary_ * 2);
         if (propagated_beading.beading_.total_thickness < edge_to_peak->from_->data_.distance_to_boundary_ * 2)
         {
@@ -1784,10 +1853,11 @@ void SkeletalTrapezoidation::propagateBeadingsDownward(edge_t* edge_to_peak, ptr
         else
         {
             Beading merged_beading = interpolate(top_beading.beading_, ratio_of_top, bottom_beading.beading_, edge_to_peak->from_->data_.distance_to_boundary_);
-            bottom_beading = BeadingPropagation(merged_beading);
+            const coord_t merged_thickness = merged_beading.total_thickness;
+            bottom_beading = BeadingPropagation(std::move(merged_beading));
             bottom_beading.is_upward_propagated_only_ = false;
-            assert(merged_beading.total_thickness >= edge_to_peak->from_->data_.distance_to_boundary_ * 2);
-            if (merged_beading.total_thickness < edge_to_peak->from_->data_.distance_to_boundary_ * 2)
+            assert(merged_thickness >= edge_to_peak->from_->data_.distance_to_boundary_ * 2);
+            if (merged_thickness < edge_to_peak->from_->data_.distance_to_boundary_ * 2)
             {
                 spdlog::warn("Merged bead is beyond the center of the total width.");
             }
@@ -1861,7 +1931,7 @@ SkeletalTrapezoidation::Beading SkeletalTrapezoidation::interpolate(const Beadin
     return ret;
 }
 
-void SkeletalTrapezoidation::generateJunctions(ptr_vector_t<BeadingPropagation>& node_beadings, ptr_vector_t<LineJunctions>& edge_junctions)
+void SkeletalTrapezoidation::generateJunctions(arena_t<BeadingPropagation>& node_beadings, arena_t<LineJunctions>& edge_junctions)
 {
     for (edge_t& edge_ : graph_.edges_)
     {
@@ -1880,9 +1950,9 @@ void SkeletalTrapezoidation::generateJunctions(ptr_vector_t<BeadingPropagation>&
         }
 
         Beading* beading = &getOrCreateBeading(edge->to_, node_beadings)->beading_;
-        edge_junctions.emplace_back(std::make_shared<LineJunctions>());
-        edge_.data_.setExtrusionJunctions(edge_junctions.back()); // initialization
-        LineJunctions& ret = *edge_junctions.back();
+        edge_junctions.emplace_back();
+        LineJunctions& ret = edge_junctions.back();
+        edge_.data_.setExtrusionJunctions(&ret); // initialization
 
         assert(beading->total_thickness >= edge->to_->data_.distance_to_boundary_ * 2);
         if (beading->total_thickness < edge->to_->data_.distance_to_boundary_ * 2)
@@ -1932,14 +2002,14 @@ void SkeletalTrapezoidation::generateJunctions(ptr_vector_t<BeadingPropagation>&
     }
 }
 
-std::shared_ptr<SkeletalTrapezoidationJoint::BeadingPropagation> SkeletalTrapezoidation::getOrCreateBeading(node_t* node, ptr_vector_t<BeadingPropagation>& node_beadings)
+SkeletalTrapezoidationJoint::BeadingPropagation* SkeletalTrapezoidation::getOrCreateBeading(node_t* node, arena_t<BeadingPropagation>& node_beadings)
 {
     if (! node->data_.hasBeading())
     {
         if (node->data_.bead_count_ == -1)
         { // This bug is due to too small central edges
             constexpr coord_t nearby_dist = 100; // TODO
-            auto nearest_beading = getNearestBeading(node, nearby_dist);
+            auto* nearest_beading = getNearestBeading(node, nearby_dist);
             if (nearest_beading)
             {
                 return nearest_beading;
@@ -1967,14 +2037,14 @@ std::shared_ptr<SkeletalTrapezoidationJoint::BeadingPropagation> SkeletalTrapezo
             node->data_.bead_count_ = beading_strategy_.getOptimalBeadCount(dist * 2);
         }
         assert(node->data_.bead_count_ != -1);
-        node_beadings.emplace_back(new BeadingPropagation(beading_strategy_.compute(node->data_.distance_to_boundary_ * 2, node->data_.bead_count_)));
-        node->data_.setBeading(node_beadings.back());
+        node_beadings.emplace_back(beading_strategy_.compute(node->data_.distance_to_boundary_ * 2, node->data_.bead_count_));
+        node->data_.setBeading(&node_beadings.back());
     }
     assert(node->data_.hasBeading());
     return node->data_.getBeading();
 }
 
-std::shared_ptr<SkeletalTrapezoidationJoint::BeadingPropagation> SkeletalTrapezoidation::getNearestBeading(node_t* node, coord_t max_dist)
+SkeletalTrapezoidationJoint::BeadingPropagation* SkeletalTrapezoidation::getNearestBeading(node_t* node, coord_t max_dist)
 {
     struct DistEdge
     {
@@ -2067,22 +2137,30 @@ void SkeletalTrapezoidation::addToolpathSegment(const ExtrusionJunction& from, c
     }
 };
 
-void SkeletalTrapezoidation::connectJunctions(ptr_vector_t<LineJunctions>& edge_junctions)
+void SkeletalTrapezoidation::connectJunctions()
 {
-    std::unordered_set<edge_t*> unprocessed_quad_starts(graph_.edges_.size() * 5 / 2);
+    std::vector<edge_t*> quad_starts;
+    quad_starts.reserve(graph_.edges_.size() / 4);
     for (edge_t& edge : graph_.edges_)
     {
+        edge.data_.clearQuadProcessed();
+        edge.data_.clearOddPassed();
         if (! edge.prev_)
         {
-            unprocessed_quad_starts.insert(&edge);
+            quad_starts.push_back(&edge);
         }
     }
 
-    std::unordered_set<edge_t*> passed_odd_edges;
+    static const LineJunctions empty_junctions;
+    LineJunctions from_buf;
+    LineJunctions to_buf;
 
-    while (! unprocessed_quad_starts.empty())
+    for (edge_t* poly_domain_start : quad_starts)
     {
-        edge_t* poly_domain_start = *unprocessed_quad_starts.begin();
+        if (poly_domain_start->data_.isQuadProcessed())
+        {
+            continue;
+        }
         edge_t* quad_start = poly_domain_start;
         bool new_domain_start = true;
         do
@@ -2098,52 +2176,72 @@ void SkeletalTrapezoidation::connectJunctions(ptr_vector_t<LineJunctions>& edge_
             edge_t* edge_from_peak = edge_to_peak->next_;
             assert(edge_from_peak);
 
-            unprocessed_quad_starts.erase(quad_start);
+            quad_start->data_.markQuadProcessed();
 
-            if (! edge_to_peak->data_.hasExtrusionJunctions())
-            {
-                edge_junctions.emplace_back(std::make_shared<LineJunctions>());
-                edge_to_peak->data_.setExtrusionJunctions(edge_junctions.back());
-            }
             // The junctions on the edge(s) from the start of the quad to the node with highest R
-            LineJunctions from_junctions = *edge_to_peak->data_.getExtrusionJunctions();
-            if (! edge_from_peak->twin_->data_.hasExtrusionJunctions())
-            {
-                edge_junctions.emplace_back(std::make_shared<LineJunctions>());
-                edge_from_peak->twin_->data_.setExtrusionJunctions(edge_junctions.back());
-            }
-            // The junctions on the edge(s) from the end of the quad to the node with highest R
-            LineJunctions to_junctions = *edge_from_peak->twin_->data_.getExtrusionJunctions();
+            const LineJunctions* from_ptr = edge_to_peak->data_.getExtrusionJunctions();
             if (edge_to_peak->prev_)
             {
-                LineJunctions from_prev_junctions = *edge_to_peak->prev_->data_.getExtrusionJunctions();
-                while (! from_junctions.empty() && ! from_prev_junctions.empty() && from_junctions.back().perimeter_index_ <= from_prev_junctions.front().perimeter_index_)
+                from_buf.clear();
+                if (from_ptr != nullptr)
                 {
-                    from_junctions.pop_back();
+                    from_buf.assign(from_ptr->begin(), from_ptr->end());
                 }
-                from_junctions.reserve(from_junctions.size() + from_prev_junctions.size());
-                from_junctions.insert(from_junctions.end(), from_prev_junctions.begin(), from_prev_junctions.end());
+                const LineJunctions* from_prev_ptr = edge_to_peak->prev_->data_.getExtrusionJunctions();
+                if (from_prev_ptr != nullptr && ! from_prev_ptr->empty())
+                {
+                    while (! from_buf.empty() && from_buf.back().perimeter_index_ <= from_prev_ptr->front().perimeter_index_)
+                    {
+                        from_buf.pop_back();
+                    }
+                    from_buf.reserve(from_buf.size() + from_prev_ptr->size());
+                    from_buf.insert(from_buf.end(), from_prev_ptr->begin(), from_prev_ptr->end());
+                }
+                from_ptr = &from_buf;
                 assert(! edge_to_peak->prev_->prev_);
                 if (edge_to_peak->prev_->prev_)
                 {
                     spdlog::warn("The edge we're about to connect is already connected.");
                 }
             }
+            else if (from_ptr == nullptr)
+            {
+                from_ptr = &empty_junctions;
+            }
+            const LineJunctions& from_junctions = *from_ptr;
+
+            // The junctions on the edge(s) from the end of the quad to the node with highest R
+            const LineJunctions* to_ptr = edge_from_peak->twin_->data_.getExtrusionJunctions();
             if (edge_from_peak->next_)
             {
-                LineJunctions to_next_junctions = *edge_from_peak->next_->twin_->data_.getExtrusionJunctions();
-                while (! to_junctions.empty() && ! to_next_junctions.empty() && to_junctions.back().perimeter_index_ <= to_next_junctions.front().perimeter_index_)
+                to_buf.clear();
+                if (to_ptr != nullptr)
                 {
-                    to_junctions.pop_back();
+                    to_buf.assign(to_ptr->begin(), to_ptr->end());
                 }
-                to_junctions.reserve(to_junctions.size() + to_next_junctions.size());
-                to_junctions.insert(to_junctions.end(), to_next_junctions.begin(), to_next_junctions.end());
+                const LineJunctions* to_next_ptr = edge_from_peak->next_->twin_->data_.getExtrusionJunctions();
+                if (to_next_ptr != nullptr && ! to_next_ptr->empty())
+                {
+                    while (! to_buf.empty() && to_buf.back().perimeter_index_ <= to_next_ptr->front().perimeter_index_)
+                    {
+                        to_buf.pop_back();
+                    }
+                    to_buf.reserve(to_buf.size() + to_next_ptr->size());
+                    to_buf.insert(to_buf.end(), to_next_ptr->begin(), to_next_ptr->end());
+                }
+                to_ptr = &to_buf;
                 assert(! edge_from_peak->next_->next_);
                 if (edge_from_peak->next_->next_)
                 {
                     spdlog::warn("The edge we're about to connect is already connected!");
                 }
             }
+            else if (to_ptr == nullptr)
+            {
+                to_ptr = &empty_junctions;
+            }
+            const LineJunctions& to_junctions = *to_ptr;
+
             assert(std::abs(int(from_junctions.size()) - int(to_junctions.size())) <= 1); // at transitions one end has more beads
             if (std::abs(int(from_junctions.size()) - int(to_junctions.size())) > 1)
             {
@@ -2156,8 +2254,8 @@ void SkeletalTrapezoidation::connectJunctions(ptr_vector_t<LineJunctions>& edge_
             size_t segment_count = std::min(from_junctions.size(), to_junctions.size());
             for (size_t junction_rev_idx = 0; junction_rev_idx < segment_count; junction_rev_idx++)
             {
-                ExtrusionJunction& from = from_junctions[from_junctions.size() - 1 - junction_rev_idx];
-                ExtrusionJunction& to = to_junctions[to_junctions.size() - 1 - junction_rev_idx];
+                const ExtrusionJunction& from = from_junctions[from_junctions.size() - 1 - junction_rev_idx];
+                const ExtrusionJunction& to = to_junctions[to_junctions.size() - 1 - junction_rev_idx];
                 assert(from.perimeter_index_ == to.perimeter_index_);
                 if (from.perimeter_index_ != to.perimeter_index_)
                 {
@@ -2173,7 +2271,7 @@ void SkeletalTrapezoidation::connectJunctions(ptr_vector_t<LineJunctions>& edge_
                                     && types::geometry::shorterThan(to.p_ - quad_end->from_->p_, 5);
                 const bool is_odd_segment = from_is_odd && to_is_odd;
 
-                if (is_odd_segment && passed_odd_edges.count(quad_start->next_->twin_) > 0) // Only generate toolpath for odd segments once
+                if (is_odd_segment && quad_start->next_->twin_->data_.isOddPassed()) // Only generate toolpath for odd segments once
                 {
                     continue; // Prevent duplication of single bead segments
                 }
@@ -2181,7 +2279,7 @@ void SkeletalTrapezoidation::connectJunctions(ptr_vector_t<LineJunctions>& edge_
                 bool from_is_3way = from_is_odd && quad_start->to_->isMultiIntersection();
                 bool to_is_3way = to_is_odd && quad_end->from_->isMultiIntersection();
 
-                passed_odd_edges.emplace(quad_start->next_);
+                quad_start->next_->data_.markOddPassed();
 
                 addToolpathSegment(from, to, is_odd_segment, new_domain_start, from_is_3way, to_is_3way);
             }
@@ -2248,7 +2346,7 @@ void SkeletalTrapezoidation::generateLocalMaximaSingleBeads()
 
     for (const auto& node : graph_.nodes_)
     {
-        if (! node.data_.hasBeading())
+        if (node.data_.isRemoved() || ! node.data_.hasBeading())
         {
             continue;
         }

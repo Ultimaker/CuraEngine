@@ -3,8 +3,6 @@
 
 #include "arachne/SkeletalTrapezoidationGraph.h"
 
-#include <unordered_map>
-
 #include <spdlog/spdlog.h>
 
 #include "arachne/STHalfEdge.h"
@@ -20,42 +18,16 @@ using namespace utils;
 
 void SkeletalTrapezoidationGraph::collapseSmallEdges(coord_t snap_dist)
 {
-    std::unordered_map<edge_t*, std::list<edge_t>::iterator> edge_locator;
-    std::unordered_map<node_t*, std::list<node_t>::iterator> node_locator;
-
-    for (auto edge_it = edges_.begin(); edge_it != edges_.end(); ++edge_it)
-    {
-        edge_locator.emplace(&*edge_it, edge_it);
-    }
-
-    for (auto node_it = nodes_.begin(); node_it != nodes_.end(); ++node_it)
-    {
-        node_locator.emplace(&*node_it, node_it);
-    }
-
-    auto safelyRemoveEdge = [this, &edge_locator](edge_t* to_be_removed, std::list<edge_t>::iterator& current_edge_it, bool& edge_it_is_updated)
-    {
-        if (current_edge_it != edges_.end() && to_be_removed == &*current_edge_it)
-        {
-            current_edge_it = edges_.erase(current_edge_it);
-            edge_it_is_updated = true;
-        }
-        else
-        {
-            edges_.erase(edge_locator[to_be_removed]);
-        }
-    };
-
     auto should_collapse = [snap_dist](node_t* a, node_t* b)
     {
         return types::geometry::shorterThan(a->p_ - b->p_, snap_dist);
     };
 
-    for (auto edge_it = edges_.begin(); edge_it != edges_.end();)
+    bool any_edges_removed = false;
+    for (auto edge_it = edges_.begin(); edge_it != edges_.end(); ++edge_it)
     {
-        if (edge_it->prev_)
+        if (edge_it->data_.isRemoved() || edge_it->prev_)
         {
-            edge_it++;
             continue;
         }
 
@@ -65,7 +37,6 @@ void SkeletalTrapezoidationGraph::collapseSmallEdges(coord_t snap_dist)
             quad_end = quad_end->next_;
         edge_t* quad_mid = (quad_start->next_ == quad_end) ? nullptr : quad_start->next_;
 
-        bool edge_it_is_updated = false;
         if (quad_mid && should_collapse(quad_mid->from_, quad_mid->to_))
         {
             assert(quad_mid->twin_);
@@ -106,15 +77,16 @@ void SkeletalTrapezoidationGraph::collapseSmallEdges(coord_t snap_dist)
                 }
             }
 
-            nodes_.erase(node_locator[quad_mid->to_]);
+            quad_mid->to_->data_.markRemoved();
 
             quad_mid->prev_->next_ = quad_mid->next_;
             quad_mid->next_->prev_ = quad_mid->prev_;
             quad_mid->twin_->next_->prev_ = quad_mid->twin_->prev_;
             quad_mid->twin_->prev_->next_ = quad_mid->twin_->next_;
 
-            safelyRemoveEdge(quad_mid->twin_, edge_it, edge_it_is_updated);
-            safelyRemoveEdge(quad_mid, edge_it, edge_it_is_updated);
+            quad_mid->twin_->data_.markRemoved();
+            quad_mid->data_.markRemoved();
+            any_edges_removed = true;
         }
 
         //  o-o
@@ -136,21 +108,26 @@ void SkeletalTrapezoidationGraph::collapseSmallEdges(coord_t snap_dist)
                     quad_end->from_->incident_edge_ = quad_end->prev_->twin_;
                 }
             }
-            nodes_.erase(node_locator[quad_start->from_]);
+            quad_start->from_->data_.markRemoved();
 
             quad_start->twin_->twin_ = quad_end->twin_;
             quad_end->twin_->twin_ = quad_start->twin_;
-            safelyRemoveEdge(quad_start, edge_it, edge_it_is_updated);
-            safelyRemoveEdge(quad_end, edge_it, edge_it_is_updated);
+            quad_start->data_.markRemoved();
+            quad_end->data_.markRemoved();
+            any_edges_removed = true;
         }
         // If only one side had collapsable length then the cell on the other side of that edge has to collapse
         // if we would collapse that one edge then that would change the quad_start and/or quad_end of neighboring cells
         // this is to do with the constraint that !prev == !twin.next
+    }
 
-        if (! edge_it_is_updated)
-        {
-            edge_it++;
-        }
+    if (any_edges_removed)
+    {
+        edges_.remove_if(
+            [](const edge_t& edge)
+            {
+                return edge.data_.isRemoved();
+            });
     }
 }
 

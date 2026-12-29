@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <deque>
 #include <list>
 
 #include "arachne/STHalfEdge.h"
@@ -20,7 +21,7 @@ class SkeletalTrapezoidationGraph
 
 public:
     std::list<edge_t> edges_;
-    std::list<node_t> nodes_;
+    std::deque<node_t> nodes_;
 
     /*!
      * If an edge is too small, collapse it and its twin and fix the surrounding edges to ensure a consistent graph.

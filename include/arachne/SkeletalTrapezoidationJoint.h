@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include <memory>
+#include <limits>
+#include <utility>
 
 #include "beading_strategy/BeadingStrategy.h"
 
@@ -15,6 +16,8 @@ class SkeletalTrapezoidationJoint
     using Beading = beading_strategy::BeadingStrategy::Beading;
 
 public:
+    static constexpr types::coord_t removed_distance_sentinel = std::numeric_limits<types::coord_t>::min();
+
     struct BeadingPropagation
     {
         Beading beading_;
@@ -23,6 +26,13 @@ public:
         bool is_upward_propagated_only_;
         BeadingPropagation(const Beading& beading)
             : beading_(beading)
+            , dist_to_bottom_source_(0)
+            , dist_from_top_source_(0)
+            , is_upward_propagated_only_(false)
+        {
+        }
+        BeadingPropagation(Beading&& beading)
+            : beading_(std::move(beading))
             , dist_to_bottom_source_(0)
             , dist_from_top_source_(0)
             , is_upward_propagated_only_(false)
@@ -41,21 +51,30 @@ public:
     {
     }
 
+    bool isRemoved() const
+    {
+        return distance_to_boundary_ == removed_distance_sentinel;
+    }
+    void markRemoved()
+    {
+        distance_to_boundary_ = removed_distance_sentinel;
+    }
+
     bool hasBeading() const
     {
-        return beading_.use_count() > 0;
+        return beading_ != nullptr;
     }
-    void setBeading(std::shared_ptr<BeadingPropagation>& storage)
+    void setBeading(BeadingPropagation* storage)
     {
         beading_ = storage;
     }
-    std::shared_ptr<BeadingPropagation> getBeading() const
+    BeadingPropagation* getBeading() const
     {
-        return beading_.lock();
+        return beading_;
     }
 
 private:
-    std::weak_ptr<BeadingPropagation> beading_;
+    BeadingPropagation* beading_{ nullptr };
 };
 
 } // namespace curaengine::arachne
