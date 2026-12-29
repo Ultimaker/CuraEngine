@@ -64,7 +64,7 @@ public:
 
     void setPoints(ClipperLib::Path&& points)
     {
-        points_ = points;
+        points_ = std::move(points);
     }
 
     [[nodiscard]] size_t size() const

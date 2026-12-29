@@ -20,8 +20,11 @@
 #include "WallToolPaths.h"
 #include "infill/Infill.h"
 #include "types/AngleRadians.h"
+#include "types/BuildPlateShape.h"
+#include "types/CombingMode.h"
 #include "types/EFillMethod.h"
 #include "types/Ratio.h"
+#include "types/geometry/AABB.h"
 #include "types/geometry/Simplify.h"
 #include "utils/math.h"
 #include "utils/polygon_utils.h"
@@ -100,12 +103,16 @@ void SkinInfillAreaComputation::generateSkinsAndInfill()
     generateSkinAndInfillAreas();
 
     SliceLayer* layer = &mesh_.layers[layer_nr_];
+    const bool need_outer_surfaces = mesh_.settings.get<CombingMode>("retraction_combing") == CombingMode::NoOuterSurfaces;
 
     for (SliceLayerPart& part : layer->parts)
     {
         generateSkinRoofingFlooringFill(part);
 
-        generateTopAndBottomMostSurfaces(part);
+        if (need_outer_surfaces)
+        {
+            generateTopAndBottomMostSurfaces(part);
+        }
     }
 }
 
@@ -323,18 +330,36 @@ void SkinInfillAreaComputation::applySkinExpansion(const Shape& original_outline
 
 void SkinInfillAreaComputation::applySkinFillSmallInfillGaps(Shape& skin, Shape& infill) const
 {
+    if (skin.empty() || infill.empty())
+    {
+        return;
+    }
+
     // First do an opening to close the small gaps within the skin
     const coord_t opening_offset = skin_line_width_ * 2;
     const Shape opened_skin = skin.offset(opening_offset).offset(-opening_offset - epsilon);
+    if (opened_skin.empty())
+    {
+        return;
+    }
 
     // Now extract the filled gaps by removing the initial skin
     const Shape filled_areas = opened_skin.difference(skin);
+    if (filled_areas.empty())
+    {
+        return;
+    }
     // Only keep the filled gaps that overlap infill areas
-    const Shape filled_areas_over_infill = filled_areas.intersection(infill).offset(epsilon);
+    const Shape filled_areas_over_infill = filled_areas.intersection(infill);
+    if (filled_areas_over_infill.empty())
+    {
+        return;
+    }
+    const Shape expanded_filled_areas = filled_areas_over_infill.offset(epsilon);
 
     // Expand skin and shrink infill with the filled gaps
-    skin = skin.unionPolygons(filled_areas_over_infill);
-    infill = infill.difference(filled_areas_over_infill);
+    skin = skin.unionPolygons(expanded_filled_areas);
+    infill = infill.difference(expanded_filled_areas);
 }
 
 /*
@@ -456,6 +481,11 @@ bool roofFloorSettingsEqual(
  */
 void SkinInfillAreaComputation::generateSkinRoofingFlooringFill(SliceLayerPart& part)
 {
+    if (part.skin_parts.empty())
+    {
+        return;
+    }
+
     const size_t roofing_layer_count = std::min(mesh_.settings.get<size_t>("roofing_layer_count"), mesh_.settings.get<size_t>("top_layers"));
     const bool has_roofing = roofing_layer_count > 0 && ! roofFloorSettingsEqual(mesh_.settings, roof_setting_floats, roof_setting_others, roof_settings_zero_default);
     const size_t flooring_layer_count = std::min(mesh_.settings.get<size_t>("flooring_layer_count"), mesh_.settings.get<size_t>("bottom_layers"));
@@ -466,6 +496,21 @@ void SkinInfillAreaComputation::generateSkinRoofingFlooringFill(SliceLayerPart& 
 
     const SliceDataStorage slice_data;
     const Shape build_plate = slice_data.getRawMachineBorder();
+
+    if (! has_roofing && ! has_flooring)
+    {
+        const Settings& mesh_group_settings = Application::getInstance().current_slice_->scene.current_mesh_group->settings;
+        const bool part_inside_rect_plate = mesh_group_settings.get<BuildPlateShape>("machine_shape") != BuildPlateShape::Elliptic && AABB(build_plate).contains(part.boundaryBox);
+        for (SkinPart& skin_part : part.skin_parts)
+        {
+            skin_part.skin_fill = part_inside_rect_plate ? Shape(skin_part.outline) : skin_part.outline.intersection(build_plate);
+            if (skin_overlap != 0)
+            {
+                skin_part.skin_fill = skin_part.skin_fill.offset(skin_overlap);
+            }
+        }
+        return;
+    }
 
     const Shape filled_area_above = has_roofing ? generateFilledAreaAbove(part, roofing_layer_count) : build_plate;
     const Shape filled_area_below = has_flooring ? (generateFilledAreaBelow(part, flooring_layer_count).value_or(build_plate)) : build_plate;
@@ -519,8 +564,7 @@ void SkinInfillAreaComputation::generateTopAndBottomMostSurfaces(SliceLayerPart&
 
     if (layer_nr_ > 0)
     {
-        const Shape outline_below = getOutlineOnLayer(part, layer_nr_ + 1);
-        part.bottom_most_surface = part.outline.difference(outline_below);
+        part.bottom_most_surface = part.top_most_surface;
     }
     else
     {

@@ -313,7 +313,7 @@ private:
      * that the vertex should probably be retained in the output.
      */
     template<typename Polygonal>
-    coord_t importance(const Polygonal& polygon, const std::vector<bool>& to_delete, const size_t index, const bool is_closed) const;
+    coord_t importance(const Polygonal& polygon, const std::vector<size_t>& prev_idx, const std::vector<size_t>& next_idx, const size_t index, const bool is_closed) const;
 
     /*!
      * Mark a vertex for removal.
@@ -325,14 +325,23 @@ private:
      * \param polygon The polygon to remove a vertex from.
      * \param to_delete The vertices that have been marked for deletion so far.
      * This will be edited in-place.
+     * \param prev_idx Index of the previous non-deleted vertex for each vertex.
+     * \param next_idx Index of the next non-deleted vertex for each vertex.
      * \param vertex The index of the vertex to remove.
      * \param deviation2 The previously found deviation for this vertex.
      * \param is_closed Whether we're working on a closed polygon or an open
-     \return Whether something is actually removed
      * polyline.
+     * \return Whether something is actually removed
      */
     template<typename Polygonal>
-    bool remove(Polygonal& polygon, std::vector<bool>& to_delete, const size_t vertex, const coord_t deviation2, const bool is_closed) const;
+    bool remove(
+        Polygonal& polygon,
+        std::vector<bool>& to_delete,
+        std::vector<size_t>& prev_idx,
+        std::vector<size_t>& next_idx,
+        const size_t vertex,
+        const coord_t deviation2,
+        const bool is_closed) const;
 };
 
 } // namespace curaengine::types::geometry
