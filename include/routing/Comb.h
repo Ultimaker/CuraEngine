@@ -5,8 +5,11 @@
 
 #include <limits>
 #include <memory>
+#include <utility>
+#include <vector>
 
 #include "types/LayerIndex.h"
+#include "types/geometry/AABB.h"
 #include "types/geometry/PartsView.h"
 #include "types/geometry/Polygon.h"
 #include "types/geometry/SingleShape.h"
@@ -51,6 +54,24 @@ class Comb
     friend class LinePolygonsCrossings;
 
 private:
+    struct PartsCache
+    {
+        struct AssembledPart
+        {
+            types::geometry::SingleShape shape;
+            std::vector<types::geometry::AABB> poly_aabbs;
+            bool initialized = false;
+        };
+
+        std::vector<std::pair<size_t, size_t>> poly_to_part; //!< Maps polygon index in boundary to { part_idx, boundary_poly_idx }
+        std::vector<types::geometry::AABB> boundary_aabbs; //!< Per-polygon bounding boxes for the full boundary Shape
+        std::vector<AssembledPart> assembled_parts; //!< Lazily assembled SingleShape and per-polygon AABBs per part
+
+        void initialize(const types::geometry::Shape& boundary, const types::geometry::PartsView& parts_view);
+        size_t getPartContaining(size_t poly_idx, size_t* boundary_poly_idx = nullptr) const;
+        const AssembledPart& getAssembledPart(size_t part_idx, const types::geometry::PartsView& parts_view);
+    };
+
     /*!
      * A crossing from the inside boundary to the outside boundary.
      *
@@ -63,8 +84,8 @@ private:
         types::geometry::Point2LL
             in_or_mid_; //!< The point on the inside boundary, or in between the inside and outside boundary if the start/end point isn't inside the inside boudary
         types::geometry::Point2LL out_; //!< The point on the outside boundary
-        types::geometry::SingleShape
-            dest_part_; //!< The assembled inside-boundary SingleShape in which the dest_point lies. (will only be initialized when Crossing::dest_is_inside holds)
+        const PartsCache::AssembledPart* dest_part_
+            = nullptr; //!< Cached assembled inside-boundary SingleShape in which the dest_point lies. (only initialized when Crossing::dest_is_inside holds)
         std::optional<const types::geometry::Polygon*>
             dest_crossing_poly_; //!< The polygon of the part in which dest_point lies, which will be crossed (often will be the outside polygon)
         const types::geometry::Shape& boundary_inside_; //!< The inside boundary as in \ref Comb::boundary_inside
@@ -91,9 +112,10 @@ private:
          * Find the not-outside location (Combing::in_or_mid) of the crossing between to the outside boundary
          *
          * \param partsView_inside Structured indices onto Comb::boundary_inside which shows which polygons belong to which part.
+         * \param parts_cache Cached part lookup and lazily assembled parts for \p partsView_inside.
          * \param close_to[in] Try to get a crossing close to this point
          */
-        void findCrossingInOrMid(const types::geometry::PartsView& partsView_inside, const types::geometry::Point2LL close_to);
+        void findCrossingInOrMid(const types::geometry::PartsView& partsView_inside, PartsCache& parts_cache, const types::geometry::Point2LL close_to);
 
         /*!
          * Find the outside location (Combing::out)
@@ -161,11 +183,14 @@ private:
     types::geometry::Shape boundary_inside_optimal_; //!< The boundary within which to comb. (Will be reordered by the partsView_inside_optimal)
     const types::geometry::PartsView parts_view_inside_minimum_; //!< Structured indices onto boundary_inside_minimum which shows which polygons belong to which part.
     const types::geometry::PartsView parts_view_inside_optimal_; //!< Structured indices onto boundary_inside_optimal which shows which polygons belong to which part.
+    PartsCache parts_cache_minimum_; //!< Cached part lookups, assembled parts, and per-polygon AABBs for boundary_inside_minimum_.
+    PartsCache parts_cache_optimal_; //!< Cached part lookups, assembled parts, and per-polygon AABBs for boundary_inside_optimal_.
     std::unique_ptr<types::geometry::LocToLineGrid> inside_loc_to_line_minimum_; //!< The SparsePointGridInclusive mapping locations to line segments of the inner boundary.
     std::unique_ptr<types::geometry::LocToLineGrid> inside_loc_to_line_optimal_; //!< The SparsePointGridInclusive mapping locations to line segments of the inner boundary.
     std::unordered_map<size_t, types::geometry::Shape>
         boundary_outside_; //!< The boundary outside of which to stay to avoid collision with other layer parts. This is a pointer cause we
                            //!< only compute it when we move outside the boundary (so not when there is only a single part in the layer)
+    std::unordered_map<size_t, std::vector<types::geometry::AABB>> boundary_outside_aabbs_; //!< Per-polygon AABBs for boundary_outside_, lazily computed on demand.
     std::unordered_map<size_t, types::geometry::Shape> model_boundary_; //!< The boundary of the model itself
     std::unordered_map<size_t, std::unique_ptr<types::geometry::LocToLineGrid>>
         outside_loc_to_line_; //!< The SparsePointGridInclusive mapping locations to line segments of the outside boundary.
@@ -183,6 +208,11 @@ private:
      * Get the boundary_outside, which is an offset from the outlines of all meshes in the layer. Calculate it when it hasn't been calculated yet.
      */
     types::geometry::Shape& getBoundaryOutside(const ExtruderTrain& train);
+
+    /*!
+     * Get per-polygon AABBs for boundary_outside for \p train. Calculate them when they haven't been calculated yet.
+     */
+    const std::vector<types::geometry::AABB>& getBoundaryOutsideAABBs(const ExtruderTrain& train);
 
     /*!
      * Get the SparsePointGridInclusive mapping locations to line segments of the model boundary. Calculate it when it hasn't been calculated yet.
@@ -205,6 +235,7 @@ private:
      */
     bool moveInside(
         types::geometry::Shape& boundary_inside,
+        const std::vector<types::geometry::AABB>& boundary_aabbs,
         bool is_inside,
         types::geometry::LocToLineGrid* inside_loc_to_line,
         types::geometry::Point2LL& dest_point,

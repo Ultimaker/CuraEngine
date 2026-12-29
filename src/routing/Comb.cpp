@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <functional>
-#include <unordered_set>
 
 #include "Application.h"
 #include "ExtruderTrain.h"
@@ -22,6 +21,186 @@ using namespace types::geometry;
 using namespace types;
 using namespace utils;
 
+namespace
+{
+
+coord_t pointToAABBDist2(const Point2LL& p, const AABB& aabb)
+{
+    coord_t dx = 0;
+    if (p.X < aabb.min_.X)
+    {
+        dx = aabb.min_.X - p.X;
+    }
+    else if (p.X > aabb.max_.X)
+    {
+        dx = p.X - aabb.max_.X;
+    }
+    coord_t dy = 0;
+    if (p.Y < aabb.min_.Y)
+    {
+        dy = aabb.min_.Y - p.Y;
+    }
+    else if (p.Y > aabb.max_.Y)
+    {
+        dy = p.Y - aabb.max_.Y;
+    }
+    return dx * dx + dy * dy;
+}
+
+ClosestPointPolygon findClosestInPolygonNoPenalty(const Point2LL& from, const Polygon& polygon, const size_t poly_idx)
+{
+    if (polygon.empty())
+    {
+        return ClosestPointPolygon(&polygon);
+    }
+    Point2LL best = polygon[0];
+    int64_t closest_dist2 = types::geometry::vSize2(from - best);
+    size_t best_pos = 0;
+
+    const size_t poly_size = polygon.size();
+    for (size_t p = 0; p < poly_size; p++)
+    {
+        const Point2LL& p1 = polygon[p];
+        const Point2LL& p2 = polygon[(p + 1 < poly_size) ? (p + 1) : 0];
+
+        const Point2LL closest_here = linear_alg_2d::getClosestOnLineSegment(from, p1, p2);
+        const int64_t dist2 = types::geometry::vSize2(from - closest_here);
+        if (dist2 < closest_dist2)
+        {
+            best = closest_here;
+            closest_dist2 = dist2;
+            best_pos = p;
+        }
+    }
+
+    return ClosestPointPolygon(best, best_pos, &polygon, poly_idx);
+}
+
+ClosestPointPolygon findClosestWithAABBs(const Point2LL& from, const Shape& polygons, const std::vector<AABB>& polygon_aabbs)
+{
+    if (polygons.empty())
+    {
+        return ClosestPointPolygon();
+    }
+
+    // Seed the upper bound from the polygon with the smallest AABB lower bound
+    // so distant polygons can be pruned immediately.
+    size_t seed_ply = no_index;
+    int64_t best_seed_lb = std::numeric_limits<int64_t>::max();
+    for (size_t ply = 0; ply < polygons.size(); ply++)
+    {
+        if (polygons[ply].empty())
+        {
+            continue;
+        }
+        const int64_t lb = pointToAABBDist2(from, polygon_aabbs[ply]);
+        if (lb < best_seed_lb)
+        {
+            best_seed_lb = lb;
+            seed_ply = ply;
+            if (lb == 0)
+            {
+                break;
+            }
+        }
+    }
+    if (seed_ply == no_index)
+    {
+        return ClosestPointPolygon();
+    }
+
+    ClosestPointPolygon best = findClosestInPolygonNoPenalty(from, polygons[seed_ply], seed_ply);
+    int64_t closest_dist2 = types::geometry::vSize2(from - best.location_);
+
+    for (size_t ply = 0; ply < polygons.size(); ply++)
+    {
+        if (ply == seed_ply || polygons[ply].empty())
+        {
+            continue;
+        }
+        const int64_t lb = pointToAABBDist2(from, polygon_aabbs[ply]);
+        // Preserve exact tie-breaking with findClosest(): smaller poly index wins on equal distance.
+        if (ply < best.poly_idx_ ? (lb > closest_dist2) : (lb >= closest_dist2))
+        {
+            continue;
+        }
+        const ClosestPointPolygon closest_here = findClosestInPolygonNoPenalty(from, polygons[ply], ply);
+        const int64_t dist2 = types::geometry::vSize2(from - closest_here.location_);
+        if (dist2 < closest_dist2 || (dist2 == closest_dist2 && ply < best.poly_idx_))
+        {
+            best = closest_here;
+            closest_dist2 = dist2;
+        }
+    }
+
+    return best;
+}
+
+} // namespace
+
+void Comb::PartsCache::initialize(const Shape& boundary, const PartsView& parts_view)
+{
+    boundary_aabbs.resize(boundary.size());
+    for (size_t poly_idx = 0; poly_idx < boundary.size(); poly_idx++)
+    {
+        if (! boundary[poly_idx].empty())
+        {
+            boundary_aabbs[poly_idx].calculate(boundary[poly_idx]);
+        }
+    }
+
+    poly_to_part.assign(boundary.size(), { no_index, no_index });
+    for (size_t part_idx = 0; part_idx < parts_view.size(); part_idx++)
+    {
+        const std::vector<size_t>& part_view = parts_view[part_idx];
+        if (part_view.empty())
+        {
+            continue;
+        }
+        const size_t boundary_poly_idx = part_view[0];
+        for (const size_t poly_idx : part_view)
+        {
+            if (poly_idx < poly_to_part.size())
+            {
+                poly_to_part[poly_idx] = { part_idx, boundary_poly_idx };
+            }
+        }
+    }
+
+    assembled_parts.resize(parts_view.size());
+}
+
+size_t Comb::PartsCache::getPartContaining(const size_t poly_idx, size_t* boundary_poly_idx) const
+{
+    if (poly_idx >= poly_to_part.size())
+    {
+        return no_index;
+    }
+    const auto [part_idx, part_boundary_poly_idx] = poly_to_part[poly_idx];
+    if (part_idx != no_index && boundary_poly_idx)
+    {
+        *boundary_poly_idx = part_boundary_poly_idx;
+    }
+    return part_idx;
+}
+
+const Comb::PartsCache::AssembledPart& Comb::PartsCache::getAssembledPart(const size_t part_idx, const PartsView& parts_view)
+{
+    AssembledPart& entry = assembled_parts[part_idx];
+    if (! entry.initialized)
+    {
+        const std::vector<size_t>& part_view = parts_view[part_idx];
+        entry.shape = parts_view.assemblePart(part_idx);
+        entry.poly_aabbs.reserve(part_view.size());
+        for (const size_t poly_idx : part_view)
+        {
+            entry.poly_aabbs.push_back(boundary_aabbs[poly_idx]);
+        }
+        entry.initialized = true;
+    }
+    return entry;
+}
+
 LocToLineGrid& Comb::getOutsideLocToLine(const ExtruderTrain& train)
 {
     if (outside_loc_to_line_[train.extruder_nr_] == nullptr)
@@ -37,8 +216,27 @@ Shape& Comb::getBoundaryOutside(const ExtruderTrain& train)
     {
         bool travel_avoid_supports = train.settings_.get<bool>("travel_avoid_supports");
         boundary_outside_[train.extruder_nr_] = storage_.getLayerOutlines(layer_nr_, travel_avoid_supports, travel_avoid_supports).offset(travel_avoid_distance_);
+        boundary_outside_aabbs_.erase(train.extruder_nr_);
     }
     return boundary_outside_[train.extruder_nr_];
+}
+
+const std::vector<AABB>& Comb::getBoundaryOutsideAABBs(const ExtruderTrain& train)
+{
+    const Shape& outside = getBoundaryOutside(train);
+    auto& aabbs = boundary_outside_aabbs_[train.extruder_nr_];
+    if (aabbs.size() != outside.size())
+    {
+        aabbs.resize(outside.size());
+        for (size_t poly_idx = 0; poly_idx < outside.size(); poly_idx++)
+        {
+            if (! outside[poly_idx].empty())
+            {
+                aabbs[poly_idx].calculate(outside[poly_idx]);
+            }
+        }
+    }
+    return aabbs;
 }
 
 Shape& Comb::getModelBoundary(const ExtruderTrain& train)
@@ -86,6 +284,8 @@ Comb::Comb(
     , inside_loc_to_line_optimal_(polygon_utils::createLocToLineGrid(boundary_inside_optimal_, comb_boundary_offset))
     , move_inside_distance_(move_inside_distance)
 {
+    parts_cache_minimum_.initialize(boundary_inside_minimum_, parts_view_inside_minimum_);
+    parts_cache_optimal_.initialize(boundary_inside_optimal_, parts_view_inside_optimal_);
 }
 
 bool Comb::calc(
@@ -108,32 +308,34 @@ bool Comb::calc(
     const Point2LL travel_end_point_before_combing = end_point;
     // Move start and end point inside the optimal comb boundary
     size_t start_inside_poly = no_index;
-    const bool start_inside = moveInside(boundary_inside_optimal_, _start_inside, inside_loc_to_line_optimal_.get(), start_point, start_inside_poly);
+    const bool start_inside
+        = moveInside(boundary_inside_optimal_, parts_cache_optimal_.boundary_aabbs, _start_inside, inside_loc_to_line_optimal_.get(), start_point, start_inside_poly);
 
     size_t end_inside_poly = no_index;
-    const bool end_inside = moveInside(boundary_inside_optimal_, _end_inside, inside_loc_to_line_optimal_.get(), end_point, end_inside_poly);
+    const bool end_inside = moveInside(boundary_inside_optimal_, parts_cache_optimal_.boundary_aabbs, _end_inside, inside_loc_to_line_optimal_.get(), end_point, end_inside_poly);
 
     size_t start_part_boundary_poly_idx = no_index; // Added initial value to stop MSVC throwing an exception in debug mode
     size_t end_part_boundary_poly_idx = no_index;
-    size_t start_part_idx = (start_inside_poly == no_index) ? no_index : parts_view_inside_optimal_.getPartContaining(start_inside_poly, &start_part_boundary_poly_idx);
-    size_t end_part_idx = (end_inside_poly == no_index) ? no_index : parts_view_inside_optimal_.getPartContaining(end_inside_poly, &end_part_boundary_poly_idx);
+    size_t start_part_idx = (start_inside_poly == no_index) ? no_index : parts_cache_optimal_.getPartContaining(start_inside_poly, &start_part_boundary_poly_idx);
+    size_t end_part_idx = (end_inside_poly == no_index) ? no_index : parts_cache_optimal_.getPartContaining(end_inside_poly, &end_part_boundary_poly_idx);
 
     const bool fail_on_unavoidable_obstacles = perform_z_hops && perform_z_hops_only_when_collides;
 
     // normal combing within part using optimal comb boundary
     if (start_inside && end_inside && start_part_idx == end_part_idx)
     {
-        SingleShape part = parts_view_inside_optimal_.assemblePart(start_part_idx);
+        const PartsCache::AssembledPart& part = parts_cache_optimal_.getAssembledPart(start_part_idx, parts_view_inside_optimal_);
         comb_paths.emplace_back();
         const bool combing_succeeded = LinePolygonsCrossings::comb(
-            part,
+            part.shape,
             *inside_loc_to_line_optimal_,
             start_point,
             end_point,
             comb_paths.back(),
             -offset_dist_to_get_from_on_the_polygon_to_outside_,
             max_comb_distance_ignored,
-            fail_on_unavoidable_obstacles);
+            fail_on_unavoidable_obstacles,
+            &part.poly_aabbs);
         // If the endpoint of the travel path changes with combing, then it means that we are moving to an outer wall
         // and we should unretract before the last travel move when travelling to that outer wall
         unretract_before_last_travel_move = combing_succeeded && end_point != travel_end_point_before_combing;
@@ -143,37 +345,50 @@ bool Comb::calc(
     // Move start and end point inside the optimal comb boundary
     // Give more tolerancy when calculating move inside positions, because the target points in this case will be on the borders
     size_t start_inside_poly_optimal = no_index;
-    const bool start_inside_optimal
-        = moveInside(boundary_inside_optimal_, _start_inside, inside_loc_to_line_optimal_.get(), start_point, start_inside_poly_optimal, max_move_inside_distance_enlarged2_);
+    const bool start_inside_optimal = moveInside(
+        boundary_inside_optimal_,
+        parts_cache_optimal_.boundary_aabbs,
+        _start_inside,
+        inside_loc_to_line_optimal_.get(),
+        start_point,
+        start_inside_poly_optimal,
+        max_move_inside_distance_enlarged2_);
 
     size_t end_inside_poly_optimal = no_index;
-    const bool end_inside_optimal
-        = moveInside(boundary_inside_optimal_, _end_inside, inside_loc_to_line_optimal_.get(), end_point, end_inside_poly_optimal, max_move_inside_distance_enlarged2_);
+    const bool end_inside_optimal = moveInside(
+        boundary_inside_optimal_,
+        parts_cache_optimal_.boundary_aabbs,
+        _end_inside,
+        inside_loc_to_line_optimal_.get(),
+        end_point,
+        end_inside_poly_optimal,
+        max_move_inside_distance_enlarged2_);
 
     size_t start_part_boundary_poly_idx_optimal{};
     size_t end_part_boundary_poly_idx_optimal{};
     size_t start_part_idx_optimal
-        = (start_inside_poly_optimal == no_index) ? no_index : parts_view_inside_optimal_.getPartContaining(start_inside_poly_optimal, &start_part_boundary_poly_idx_optimal);
+        = (start_inside_poly_optimal == no_index) ? no_index : parts_cache_optimal_.getPartContaining(start_inside_poly_optimal, &start_part_boundary_poly_idx_optimal);
     size_t end_part_idx_optimal
-        = (end_inside_poly_optimal == no_index) ? no_index : parts_view_inside_optimal_.getPartContaining(end_inside_poly_optimal, &end_part_boundary_poly_idx_optimal);
+        = (end_inside_poly_optimal == no_index) ? no_index : parts_cache_optimal_.getPartContaining(end_inside_poly_optimal, &end_part_boundary_poly_idx_optimal);
 
     CombPath result_path;
     bool comb_result;
 
     if (start_inside_optimal && end_inside_optimal && start_part_idx_optimal == end_part_idx_optimal)
     {
-        SingleShape part = parts_view_inside_optimal_.assemblePart(start_part_idx_optimal);
+        const PartsCache::AssembledPart& part = parts_cache_optimal_.getAssembledPart(start_part_idx_optimal, parts_view_inside_optimal_);
         comb_paths.emplace_back();
 
         comb_result = LinePolygonsCrossings::comb(
-            part,
+            part.shape,
             *inside_loc_to_line_optimal_,
             start_point,
             end_point,
             result_path,
             -offset_dist_to_get_from_on_the_polygon_to_outside_,
             max_comb_distance_ignored,
-            fail_on_unavoidable_obstacles);
+            fail_on_unavoidable_obstacles,
+            &part.poly_aabbs);
         Comb::moveCombPathInside(boundary_inside_minimum_, boundary_inside_optimal_, result_path, comb_paths.back()); // add altered result_path to combPaths.back()
         // If the endpoint of the travel path changes with combing, then it means that we are moving to an outer wall
         // and we should unretract before the last travel move when travelling to that outer wall
@@ -183,32 +398,34 @@ bool Comb::calc(
 
     // Move start and end point inside the minimum comb boundary
     size_t start_inside_poly_min = no_index;
-    const bool start_inside_min = moveInside(boundary_inside_minimum_, _start_inside, inside_loc_to_line_minimum_.get(), start_point, start_inside_poly_min);
+    const bool start_inside_min
+        = moveInside(boundary_inside_minimum_, parts_cache_minimum_.boundary_aabbs, _start_inside, inside_loc_to_line_minimum_.get(), start_point, start_inside_poly_min);
 
     size_t end_inside_poly_min = no_index;
-    const bool end_inside_min = moveInside(boundary_inside_minimum_, _end_inside, inside_loc_to_line_minimum_.get(), end_point, end_inside_poly_min);
+    const bool end_inside_min
+        = moveInside(boundary_inside_minimum_, parts_cache_minimum_.boundary_aabbs, _end_inside, inside_loc_to_line_minimum_.get(), end_point, end_inside_poly_min);
 
     size_t start_part_boundary_poly_idx_min{};
     size_t end_part_boundary_poly_idx_min{};
-    size_t start_part_idx_min
-        = (start_inside_poly_min == no_index) ? no_index : parts_view_inside_minimum_.getPartContaining(start_inside_poly_min, &start_part_boundary_poly_idx_min);
-    size_t end_part_idx_min = (end_inside_poly_min == no_index) ? no_index : parts_view_inside_minimum_.getPartContaining(end_inside_poly_min, &end_part_boundary_poly_idx_min);
+    size_t start_part_idx_min = (start_inside_poly_min == no_index) ? no_index : parts_cache_minimum_.getPartContaining(start_inside_poly_min, &start_part_boundary_poly_idx_min);
+    size_t end_part_idx_min = (end_inside_poly_min == no_index) ? no_index : parts_cache_minimum_.getPartContaining(end_inside_poly_min, &end_part_boundary_poly_idx_min);
 
     // normal combing within part using minimum comb boundary
     if (start_inside_min && end_inside_min && start_part_idx_min == end_part_idx_min)
     {
-        SingleShape part = parts_view_inside_minimum_.assemblePart(start_part_idx_min);
+        const PartsCache::AssembledPart& part = parts_cache_minimum_.getAssembledPart(start_part_idx_min, parts_view_inside_minimum_);
         comb_paths.emplace_back();
 
         comb_result = LinePolygonsCrossings::comb(
-            part,
+            part.shape,
             *inside_loc_to_line_minimum_,
             start_point,
             end_point,
             result_path,
             -offset_dist_to_get_from_on_the_polygon_to_outside_,
             max_comb_distance_ignored,
-            fail_on_unavoidable_obstacles);
+            fail_on_unavoidable_obstacles,
+            &part.poly_aabbs);
         Comb::moveCombPathInside(boundary_inside_minimum_, boundary_inside_optimal_, result_path, comb_paths.back()); // add altered result_path to combPaths.back()
         // If the endpoint of the travel path changes with combing, then it means that we are moving to an outer wall
         // and we should unretract before the last travel move when travelling to that outer wall
@@ -236,8 +453,8 @@ bool Comb::calc(
     Crossing end_crossing(end_point, end_inside_min, end_part_idx_min, end_part_boundary_poly_idx_min, boundary_inside_minimum_, *inside_loc_to_line_minimum_);
 
     { // find crossing over the in-between area between inside and outside
-        start_crossing.findCrossingInOrMid(parts_view_inside_minimum_, end_point);
-        end_crossing.findCrossingInOrMid(parts_view_inside_minimum_, start_crossing.in_or_mid_);
+        start_crossing.findCrossingInOrMid(parts_view_inside_minimum_, parts_cache_minimum_, end_point);
+        end_crossing.findCrossingInOrMid(parts_view_inside_minimum_, parts_cache_minimum_, start_crossing.in_or_mid_);
     }
 
     bool skip_avoid_other_parts_path = false;
@@ -268,7 +485,7 @@ bool Comb::calc(
     if (start_inside_min)
     {
         // start to boundary
-        assert(start_crossing.dest_part_.size() > 0 && "The part we start inside when combing should have been computed already!");
+        assert(start_crossing.dest_part_ != nullptr && start_crossing.dest_part_->shape.size() > 0 && "The part we start inside when combing should have been computed already!");
         comb_paths.emplace_back();
         // If we're inside the optimal bound, first try the optimal combing path. If it fails, use the minimum path instead.
         constexpr bool fail_for_optimum_bound = true;
@@ -281,18 +498,20 @@ bool Comb::calc(
                                      comb_paths.back(),
                                      -offset_dist_to_get_from_on_the_polygon_to_outside_,
                                      max_comb_distance_ignored,
-                                     fail_for_optimum_bound);
+                                     fail_for_optimum_bound,
+                                     &parts_cache_optimal_.boundary_aabbs);
         if (! combing_succeeded)
         {
             combing_succeeded = LinePolygonsCrossings::comb(
-                start_crossing.dest_part_,
+                start_crossing.dest_part_->shape,
                 *inside_loc_to_line_minimum_,
                 start_point,
                 start_crossing.in_or_mid_,
                 comb_paths.back(),
                 -offset_dist_to_get_from_on_the_polygon_to_outside_,
                 max_comb_distance_ignored,
-                fail_on_unavoidable_obstacles);
+                fail_on_unavoidable_obstacles,
+                &start_crossing.dest_part_->poly_aabbs);
         }
         if (! combing_succeeded)
         { // Couldn't comb between start point and computed crossing from the start part! Happens for very thin parts when the offset_to_get_off_boundary moves points to outside
@@ -323,7 +542,8 @@ bool Comb::calc(
                 tmp_comb_path,
                 offset_dist_to_get_from_on_the_polygon_to_outside_,
                 max_comb_distance_ignored,
-                true);
+                true,
+                &getBoundaryOutsideAABBs(train));
 
             if (combing_succeeded)
             {
@@ -378,7 +598,7 @@ bool Comb::calc(
     if (end_inside)
     {
         // boundary to end
-        assert(end_crossing.dest_part_.size() > 0 && "The part we end up inside when combing should have been computed already!");
+        assert(end_crossing.dest_part_ != nullptr && end_crossing.dest_part_->shape.size() > 0 && "The part we end up inside when combing should have been computed already!");
         comb_paths.emplace_back();
         // If we're inside the optimal bound, first try the optimal combing path. If it fails, use the minimum path instead.
         constexpr bool fail_for_optimum_bound = true;
@@ -391,18 +611,20 @@ bool Comb::calc(
                                      comb_paths.back(),
                                      -offset_dist_to_get_from_on_the_polygon_to_outside_,
                                      max_comb_distance_ignored,
-                                     fail_for_optimum_bound);
+                                     fail_for_optimum_bound,
+                                     &parts_cache_optimal_.boundary_aabbs);
         if (! combing_succeeded)
         {
             combing_succeeded = LinePolygonsCrossings::comb(
-                end_crossing.dest_part_,
+                end_crossing.dest_part_->shape,
                 *inside_loc_to_line_minimum_,
                 end_crossing.in_or_mid_,
                 end_point,
                 comb_paths.back(),
                 -offset_dist_to_get_from_on_the_polygon_to_outside_,
                 max_comb_distance_ignored,
-                fail_on_unavoidable_obstacles);
+                fail_on_unavoidable_obstacles,
+                &end_crossing.dest_part_->poly_aabbs);
         }
         // If the endpoint of the travel path changes with combing, then it means that we are moving to an outer wall
         // and we should unretract before the last travel move when traveling to that outer wall
@@ -470,6 +692,7 @@ Comb::Crossing::Crossing(
 
 bool Comb::moveInside(
     Shape& boundary_inside,
+    const std::vector<AABB>& boundary_aabbs,
     bool is_inside,
     LocToLineGrid* inside_loc_to_line,
     Point2LL& dest_point,
@@ -478,13 +701,18 @@ bool Comb::moveInside(
 {
     if (is_inside)
     {
-        ClosestPointPolygon cpp = polygon_utils::ensureInsideOrOutside(
-            boundary_inside,
-            dest_point,
-            offset_extra_start_end_,
-            max_move_inside_distance_squared.value_or(max_moveInside_distance2_),
-            &boundary_inside,
-            inside_loc_to_line);
+        std::optional<ClosestPointPolygon> closest_polygon_point;
+        if (inside_loc_to_line)
+        {
+            closest_polygon_point = polygon_utils::findClose(dest_point, boundary_inside, *inside_loc_to_line);
+        }
+        if (! closest_polygon_point)
+        {
+            closest_polygon_point = findClosestWithAABBs(dest_point, boundary_inside, boundary_aabbs);
+        }
+        const ClosestPointPolygon moved_cpp
+            = polygon_utils::_moveInside2(*closest_polygon_point, offset_extra_start_end_, dest_point, max_move_inside_distance_squared.value_or(max_moveInside_distance2_));
+        ClosestPointPolygon cpp = polygon_utils::ensureInsideOrOutside(boundary_inside, dest_point, moved_cpp, offset_extra_start_end_, &boundary_inside, inside_loc_to_line);
         if (! cpp.isValid())
         {
             return false;
@@ -498,7 +726,7 @@ bool Comb::moveInside(
     return false;
 }
 
-void Comb::Crossing::findCrossingInOrMid(const PartsView& partsView_inside, const Point2LL close_to)
+void Comb::Crossing::findCrossingInOrMid(const PartsView& partsView_inside, PartsCache& parts_cache, const Point2LL close_to)
 {
     if (dest_is_inside_)
     { // in-case
@@ -509,20 +737,16 @@ void Comb::Crossing::findCrossingInOrMid(const PartsView& partsView_inside, cons
             {
                 return types::geometry::vSize2((candidate - _dest_point) / 10);
             });
-        dest_part_ = partsView_inside.assemblePart(dest_part_idx_);
+        dest_part_ = &parts_cache.getAssembledPart(dest_part_idx_, partsView_inside);
 
         ClosestPointPolygon boundary_crossing_point;
         { // set [result] to a point on the destination part closest to close_to (but also a bit close to _dest_point)
-            std::unordered_set<unsigned int> dest_part_poly_indices;
-            for (unsigned int poly_idx : partsView_inside[dest_part_idx_])
-            {
-                dest_part_poly_indices.emplace(poly_idx);
-            }
             coord_t dist2_score = std::numeric_limits<coord_t>::max();
+            const size_t target_part_idx = dest_part_idx_;
             std::function<bool(const PolygonsPointIndex&)> line_processor
-                = [close_to, _dest_point, &boundary_crossing_point, &dist2_score, &dest_part_poly_indices](const PolygonsPointIndex& boundary_segment)
+                = [close_to, _dest_point, &boundary_crossing_point, &dist2_score, &parts_cache, target_part_idx](const PolygonsPointIndex& boundary_segment)
             {
-                if (dest_part_poly_indices.find(boundary_segment.poly_idx_) == dest_part_poly_indices.end())
+                if (parts_cache.getPartContaining(boundary_segment.poly_idx_) != target_part_idx)
                 { // we're not looking at a polygon from the dest_part
                     return true; // a.k.a. continue;
                 }
@@ -545,7 +769,7 @@ void Comb::Crossing::findCrossingInOrMid(const PartsView& partsView_inside, cons
         }
 
         ClosestPointPolygon crossing_1_in_cp = polygon_utils::ensureInsideOrOutside(
-            dest_part_,
+            dest_part_->shape,
             result,
             boundary_crossing_point,
             offset_dist_to_get_from_on_the_polygon_to_outside_,

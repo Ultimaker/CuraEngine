@@ -3,7 +3,10 @@
 
 #pragma once
 
+#include <vector>
+
 #include "routing/CombPath.h"
+#include "types/geometry/AABB.h"
 #include "types/geometry/PointMatrix.h"
 #include "types/geometry/Polygon.h"
 #include "utils/polygon_utils.h"
@@ -48,9 +51,11 @@ private:
     std::vector<Crossing> crossings_; //!< All crossings of polygons in the LinePolygonsCrossings::boundary with the scanline.
 
     const types::geometry::Shape& boundary_; //!< The boundary not to cross during combing.
+    const std::vector<types::geometry::AABB>* boundary_aabbs_ = nullptr; //!< Optional per-polygon bounding boxes for \ref boundary_
     types::geometry::LocToLineGrid& loc_to_line_grid_; //!< Mapping from locations to line segments of \ref LinePolygonsCrossings::boundary
     types::geometry::Point2LL start_point_; //!< The start point of the scanline.
     types::geometry::Point2LL end_point_; //!< The end point of the scanline.
+    types::geometry::AABB segment_aabb_; //!< Expanded bounding box of the scanline segment for polygon culling.
 
     int64_t dist_to_move_boundary_point_outside_; //!< The distance used to move outside or inside so that a boundary point doesn't intersect with the boundary anymore. Neccesary
                                                   //!< due to computational rounding problems. Use negative value for insicde combing.
@@ -129,8 +134,10 @@ private:
         types::geometry::LocToLineGrid& loc_to_line_grid,
         types::geometry::Point2LL& start,
         types::geometry::Point2LL& end,
-        int64_t dist_to_move_boundary_point_outside)
+        int64_t dist_to_move_boundary_point_outside,
+        const std::vector<types::geometry::AABB>* boundary_aabbs = nullptr)
         : boundary_(boundary)
+        , boundary_aabbs_(boundary_aabbs)
         , loc_to_line_grid_(loc_to_line_grid)
         , start_point_(start)
         , end_point_(end)
@@ -147,6 +154,7 @@ public:
      * \param endPoint Where to end the combing move.
      * \param combPath Output parameter: the combing path generated.
      * \param fail_on_unavoidable_obstacles When moving over other parts is inavoidable, stop calculation early and return false.
+     * \param boundary_aabbs Optional per-polygon bounding boxes matching \p boundary for fast segment-polygon culling.
      * \return Whether combing succeeded, i.e. we didn't cross any gaps/other parts
      */
     static bool comb(
@@ -157,9 +165,10 @@ public:
         CombPath& combPath,
         int64_t dist_to_move_boundary_point_outside,
         int64_t max_comb_distance_ignored,
-        bool fail_on_unavoidable_obstacles)
+        bool fail_on_unavoidable_obstacles,
+        const std::vector<types::geometry::AABB>* boundary_aabbs = nullptr)
     {
-        LinePolygonsCrossings linePolygonsCrossings(boundary, loc_to_line_grid, startPoint, endPoint, dist_to_move_boundary_point_outside);
+        LinePolygonsCrossings linePolygonsCrossings(boundary, loc_to_line_grid, startPoint, endPoint, dist_to_move_boundary_point_outside, boundary_aabbs);
         return linePolygonsCrossings.generateCombingPath(combPath, max_comb_distance_ignored, fail_on_unavoidable_obstacles);
     };
 };

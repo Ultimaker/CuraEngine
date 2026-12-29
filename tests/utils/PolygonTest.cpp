@@ -10,12 +10,14 @@
 
 #include <gtest/gtest.h>
 
+#include "routing/LinePolygonsCrossings.h"
 #include "types/Coord_t.h"
 #include "types/SVG.h"
-#include "utils/linear_alg_2d.h"
+#include "types/geometry/AABB.h"
 #include "types/geometry/OpenPolyline.h"
-#include "utils/polygon_utils.h"
 #include "types/geometry/SingleShape.h"
+#include "utils/linear_alg_2d.h"
+#include "utils/polygon_utils.h"
 
 // NOLINTBEGIN(*-magic-numbers)
 namespace curaengine
@@ -627,6 +629,95 @@ TEST_F(PolygonTest, openCloseLines)
     // Check advanced calculations on segment length
     EXPECT_TRUE(open_polyline.shorterThan(3500));
     EXPECT_FALSE(closed_polyline.shorterThan(3500));
+}
+
+TEST_F(PolygonTest, findInsideMultiHoleAndBorder)
+{
+    Shape shape;
+    // Outer CCW square [0, 10000]^2
+    Polygon outer;
+    outer.emplace_back(0, 0);
+    outer.emplace_back(10000, 0);
+    outer.emplace_back(10000, 10000);
+    outer.emplace_back(0, 10000);
+    shape.push_back(outer);
+
+    // Hole CW square [2000, 8000]^2
+    Polygon hole;
+    hole.emplace_back(2000, 2000);
+    hole.emplace_back(2000, 8000);
+    hole.emplace_back(8000, 8000);
+    hole.emplace_back(8000, 2000);
+    shape.push_back(hole);
+
+    // Inner island CCW square [4000, 6000]^2
+    Polygon island;
+    island.emplace_back(4000, 4000);
+    island.emplace_back(6000, 4000);
+    island.emplace_back(6000, 6000);
+    island.emplace_back(4000, 6000);
+    shape.push_back(island);
+
+    EXPECT_EQ(shape.findInside(Point2LL(1000, 5000), false), 0u); // inside outer ring
+    EXPECT_EQ(shape.findInside(Point2LL(3000, 5000), false), no_index); // inside hole -> outside
+    EXPECT_EQ(shape.findInside(Point2LL(5000, 5000), false), 2u); // inside inner island
+    EXPECT_EQ(shape.findInside(Point2LL(15000, 5000), false), no_index); // outside all
+    EXPECT_EQ(shape.findInside(Point2LL(2000, 5000), true), 1u); // on hole border
+}
+
+TEST_F(PolygonTest, linePolygonsCrossingsAABBEquivalence)
+{
+    Shape boundary;
+    Polygon outer;
+    outer.emplace_back(0, 0);
+    outer.emplace_back(50000, 0);
+    outer.emplace_back(50000, 50000);
+    outer.emplace_back(0, 50000);
+    boundary.push_back(outer);
+
+    // Add a grid of holes
+    for (coord_t gx = 10000; gx <= 40000; gx += 10000)
+    {
+        for (coord_t gy = 10000; gy <= 40000; gy += 10000)
+        {
+            Polygon hole;
+            hole.emplace_back(gx - 2000, gy - 2000);
+            hole.emplace_back(gx - 2000, gy + 2000);
+            hole.emplace_back(gx + 2000, gy + 2000);
+            hole.emplace_back(gx + 2000, gy - 2000);
+            boundary.push_back(hole);
+        }
+    }
+
+    std::vector<AABB> aabbs;
+    aabbs.reserve(boundary.size());
+    for (const Polygon& poly : boundary)
+    {
+        aabbs.emplace_back(poly);
+    }
+
+    auto grid = polygon_utils::createLocToLineGrid(boundary, 1000);
+    const std::vector<std::pair<Point2LL, Point2LL>> queries = {
+        { { 5000, 5000 }, { 45000, 45000 } }, // diagonal crossing multiple holes
+        { { 5000, 10000 }, { 45000, 10000 } }, // horizontal across row of holes
+        { { 5000, 5000 }, { 5000, 45000 } }, // clear vertical path (no collisions)
+        { { 5000, 12000 }, { 45000, 12000 } }, // grazing hole edges
+        { { 15000, 5000 }, { 35000, 45000 } }, // skewed diagonal
+    };
+
+    for (const auto& [start, end] : queries)
+    {
+        routing::CombPath path_no_aabb;
+        routing::CombPath path_with_aabb;
+        const bool ok_no_aabb = routing::LinePolygonsCrossings::comb(boundary, *grid, start, end, path_no_aabb, -40, 0, false, nullptr);
+        const bool ok_with_aabb = routing::LinePolygonsCrossings::comb(boundary, *grid, start, end, path_with_aabb, -40, 0, false, &aabbs);
+        EXPECT_EQ(ok_with_aabb, ok_no_aabb);
+        EXPECT_EQ(path_with_aabb.size(), path_no_aabb.size());
+        for (size_t i = 0; i < std::min(path_with_aabb.size(), path_no_aabb.size()); i++)
+        {
+            EXPECT_EQ(path_with_aabb[i], path_no_aabb[i]);
+        }
+    }
 }
 
 } // namespace curaengine
