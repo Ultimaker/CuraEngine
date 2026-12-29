@@ -78,13 +78,14 @@ template<class Val>
 std::vector<Val> SparsePointGridInclusive<Val>::getNearbyVals(const types::geometry::Point2LL& query_pt, coord_t radius) const
 {
     std::vector<Val> ret;
-    std::function<bool(const types::geometry::sparse_point_grid_inclusive_impl::SparsePointGridInclusiveElem<Val>&)> process_func
-        = [&ret](const typename SparsePointGridInclusive<Val>::Elem& elem)
-    {
-        ret.push_back(elem.val);
-        return true;
-    };
-    this->processNearby(query_pt, radius, process_func);
+    this->processNearby(
+        query_pt,
+        radius,
+        [&ret](const typename SparsePointGridInclusive<Val>::Elem& elem)
+        {
+            ret.push_back(elem.val);
+            return true;
+        });
     return ret;
 }
 

@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include "types/Coord_t.h"
+#include "types/geometry/SparseLineGrid.h"
 #include "types/geometry/SparsePointGridInclusive.h"
 
 namespace curaengine
@@ -301,6 +302,85 @@ TEST_F(GetNearestTest, Equal)
         << "getNearest reported the nearest point to be " << result.val << " (distance " << vSize(target - result.val) << "), but it should've been " << expected1 << "(distance "
         << vSize(expected1 - target) << ") or " << expected2 << " (distance " << vSize(expected2 - target)
         << ")."; // FIXME: simplify once fmt or we use C++20 is added as a dependency
+}
+
+TEST(SparseGridFlatMapTest, RehashDuplicateCellsNegativeCoordsAndEarlyStop)
+{
+    constexpr coord_t cell_size = 10;
+    SparsePointGridInclusive<int> grid(cell_size, 0U, 0.5);
+
+    int id = 0;
+    for (coord_t y = -150; y <= 150; y += 5)
+    {
+        for (coord_t x = -150; x <= 150; x += 5)
+        {
+            grid.insert(Point2LL(x, y), id++);
+        }
+    }
+
+    size_t iterated = 0;
+    for (const auto& entry : grid)
+    {
+        (void)entry;
+        ++iterated;
+    }
+    EXPECT_EQ(iterated, static_cast<size_t>(id));
+
+    const std::vector<int> nearby_neg = grid.getNearbyVals(Point2LL(-100, -50), 5);
+    EXPECT_FALSE(nearby_neg.empty());
+
+    size_t visited = 0;
+    const bool completed = grid.processNearby(
+        Point2LL(0, 0),
+        20,
+        [&visited](const SparsePointGridInclusive<int>::Elem&)
+        {
+            ++visited;
+            return visited < 3;
+        });
+    EXPECT_FALSE(completed);
+    EXPECT_EQ(visited, 3U);
+}
+
+TEST(SparseGridFlatMapTest, SparseLineGridInsertAndProcessLine)
+{
+    struct SegmentElem
+    {
+        Point2LL a;
+        Point2LL b;
+        int id;
+    };
+    struct SegmentLocator
+    {
+        std::pair<Point2LL, Point2LL> operator()(const SegmentElem& seg) const
+        {
+            return { seg.a, seg.b };
+        }
+    };
+
+    SparseLineGrid<SegmentElem, SegmentLocator> line_grid(10, 4U);
+    line_grid.insert(SegmentElem{ Point2LL(-50, -50), Point2LL(50, 50), 1 });
+    line_grid.insert(SegmentElem{ Point2LL(200, 200), Point2LL(250, 200), 2 });
+
+    bool found_seg1 = false;
+    bool found_seg2 = false;
+    line_grid.processLine(
+        { Point2LL(-50, 50), Point2LL(50, -50) },
+        [&](const SegmentElem& seg)
+        {
+            if (seg.id == 1)
+            {
+                found_seg1 = true;
+            }
+            if (seg.id == 2)
+            {
+                found_seg2 = true;
+            }
+            return true;
+        });
+
+    EXPECT_TRUE(found_seg1);
+    EXPECT_FALSE(found_seg2);
 }
 
 } // namespace curaengine

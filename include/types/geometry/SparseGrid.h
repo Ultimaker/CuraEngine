@@ -4,8 +4,15 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
-#include <unordered_map>
+#include <iterator>
+#include <limits>
+#include <utility>
 #include <vector>
 
 #include "types/geometry/Point2LL.h"
@@ -29,7 +36,325 @@ public:
 
     using GridPoint = SquareGrid::GridPoint;
     using grid_coord_t = SquareGrid::grid_coord_t;
-    using GridMap = std::unordered_multimap<GridPoint, Elem>;
+
+    /*! \brief Flat intrusive-chain multimap from GridPoint to ElemT.
+     *
+     * Stores entries contiguously in a vector with uint32_t bucket chains, eliminating
+     * per-element heap allocations and reducing memory footprint compared to std::unordered_multimap.
+     */
+    class FlatGridMap
+    {
+    public:
+        using value_type = std::pair<GridPoint, Elem>;
+        static constexpr uint32_t empty_index = std::numeric_limits<uint32_t>::max();
+
+        struct Entry
+        {
+            value_type kv;
+            uint32_t next;
+
+            template<typename... Args>
+            Entry(const GridPoint& key, uint32_t next_idx, Args&&... args)
+                : kv(std::piecewise_construct, std::forward_as_tuple(key), std::forward_as_tuple(std::forward<Args>(args)...))
+                , next(next_idx)
+            {
+            }
+        };
+
+        class iterator
+        {
+        public:
+            using iterator_category = std::random_access_iterator_tag;
+            using value_type = FlatGridMap::value_type;
+            using difference_type = std::ptrdiff_t;
+            using pointer = value_type*;
+            using reference = value_type&;
+
+            iterator() = default;
+            explicit iterator(Entry* ptr)
+                : ptr_(ptr)
+            {
+            }
+
+            reference operator*() const
+            {
+                return ptr_->kv;
+            }
+            pointer operator->() const
+            {
+                return &ptr_->kv;
+            }
+            iterator& operator++()
+            {
+                ++ptr_;
+                return *this;
+            }
+            iterator operator++(int)
+            {
+                iterator tmp = *this;
+                ++ptr_;
+                return tmp;
+            }
+            iterator& operator--()
+            {
+                --ptr_;
+                return *this;
+            }
+            iterator operator--(int)
+            {
+                iterator tmp = *this;
+                --ptr_;
+                return tmp;
+            }
+            iterator& operator+=(difference_type n)
+            {
+                ptr_ += n;
+                return *this;
+            }
+            iterator& operator-=(difference_type n)
+            {
+                ptr_ -= n;
+                return *this;
+            }
+            iterator operator+(difference_type n) const
+            {
+                return iterator(ptr_ + n);
+            }
+            iterator operator-(difference_type n) const
+            {
+                return iterator(ptr_ - n);
+            }
+            difference_type operator-(const iterator& other) const
+            {
+                return ptr_ - other.ptr_;
+            }
+            reference operator[](difference_type n) const
+            {
+                return ptr_[n].kv;
+            }
+            bool operator==(const iterator& other) const = default;
+            auto operator<=>(const iterator& other) const = default;
+
+        private:
+            Entry* ptr_{ nullptr };
+        };
+
+        class const_iterator
+        {
+        public:
+            using iterator_category = std::random_access_iterator_tag;
+            using value_type = FlatGridMap::value_type;
+            using difference_type = std::ptrdiff_t;
+            using pointer = const value_type*;
+            using reference = const value_type&;
+
+            const_iterator() = default;
+            explicit const_iterator(const Entry* ptr)
+                : ptr_(ptr)
+            {
+            }
+
+            reference operator*() const
+            {
+                return ptr_->kv;
+            }
+            pointer operator->() const
+            {
+                return &ptr_->kv;
+            }
+            const_iterator& operator++()
+            {
+                ++ptr_;
+                return *this;
+            }
+            const_iterator operator++(int)
+            {
+                const_iterator tmp = *this;
+                ++ptr_;
+                return tmp;
+            }
+            const_iterator& operator--()
+            {
+                --ptr_;
+                return *this;
+            }
+            const_iterator operator--(int)
+            {
+                const_iterator tmp = *this;
+                --ptr_;
+                return tmp;
+            }
+            const_iterator& operator+=(difference_type n)
+            {
+                ptr_ += n;
+                return *this;
+            }
+            const_iterator& operator-=(difference_type n)
+            {
+                ptr_ -= n;
+                return *this;
+            }
+            const_iterator operator+(difference_type n) const
+            {
+                return const_iterator(ptr_ + n);
+            }
+            const_iterator operator-(difference_type n) const
+            {
+                return const_iterator(ptr_ - n);
+            }
+            difference_type operator-(const const_iterator& other) const
+            {
+                return ptr_ - other.ptr_;
+            }
+            reference operator[](difference_type n) const
+            {
+                return ptr_[n].kv;
+            }
+            bool operator==(const const_iterator& other) const = default;
+            auto operator<=>(const const_iterator& other) const = default;
+
+        private:
+            const Entry* ptr_{ nullptr };
+        };
+
+        void max_load_factor(double factor)
+        {
+            max_load_factor_ = std::max(0.25, factor);
+            updateRehashThreshold();
+        }
+
+        void reserve(size_t elem_count)
+        {
+            if (elem_count == 0U)
+            {
+                return;
+            }
+            entries_.reserve(elem_count);
+            const size_t desired_buckets = nextPow2(static_cast<size_t>(std::ceil(static_cast<double>(elem_count) / max_load_factor_)));
+            if (desired_buckets > buckets_.size())
+            {
+                rehash(desired_buckets);
+            }
+        }
+
+        bool empty() const
+        {
+            return entries_.empty();
+        }
+
+        size_t size() const
+        {
+            return entries_.size();
+        }
+
+        template<typename... Args>
+        void emplace(const GridPoint& key, Args&&... args)
+        {
+            if (buckets_.empty())
+            {
+                rehash(16U);
+            }
+            else if (entries_.size() + 1U > max_entries_before_rehash_)
+            {
+                rehash(buckets_.size() * 2U);
+            }
+            assert(entries_.size() < empty_index);
+            const size_t bucket = hashKey(key) & bucket_mask_;
+            const uint32_t new_idx = static_cast<uint32_t>(entries_.size());
+            entries_.emplace_back(key, buckets_[bucket], std::forward<Args>(args)...);
+            buckets_[bucket] = new_idx;
+        }
+
+        template<typename Func>
+        bool forEachInCell(const GridPoint& key, Func&& func) const
+        {
+            if (buckets_.empty())
+            {
+                return true;
+            }
+            for (uint32_t idx = buckets_[hashKey(key) & bucket_mask_]; idx != empty_index; idx = entries_[idx].next)
+            {
+                const Entry& entry = entries_[idx];
+                if (entry.kv.first == key)
+                {
+                    if (! func(entry.kv.second))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        iterator begin()
+        {
+            return iterator(entries_.data());
+        }
+        iterator end()
+        {
+            return iterator(entries_.data() + entries_.size());
+        }
+        const_iterator begin() const
+        {
+            return const_iterator(entries_.data());
+        }
+        const_iterator end() const
+        {
+            return const_iterator(entries_.data() + entries_.size());
+        }
+
+    private:
+        static size_t hashKey(const GridPoint& pt) noexcept
+        {
+            const uint64_t x = static_cast<uint64_t>(pt.X);
+            const uint64_t y = static_cast<uint64_t>(pt.Y);
+            uint64_t h = (x * 0x9e3779b97f4a7c15ULL) ^ (y * 0xbf58476d1ce4e5b9ULL);
+            h ^= h >> 30;
+            h *= 0xbf58476d1ce4e5b9ULL;
+            h ^= h >> 27;
+            return static_cast<size_t>(h);
+        }
+
+        static size_t nextPow2(size_t n) noexcept
+        {
+            size_t p = 8U;
+            while (p < n)
+            {
+                p <<= 1U;
+            }
+            return p;
+        }
+
+        void updateRehashThreshold()
+        {
+            max_entries_before_rehash_ = static_cast<size_t>(std::floor(static_cast<double>(buckets_.size()) * max_load_factor_));
+            if (max_entries_before_rehash_ == 0U && ! buckets_.empty())
+            {
+                max_entries_before_rehash_ = 1U;
+            }
+        }
+
+        void rehash(size_t new_bucket_count)
+        {
+            buckets_.assign(new_bucket_count, empty_index);
+            bucket_mask_ = new_bucket_count - 1U;
+            updateRehashThreshold();
+            for (uint32_t idx = 0U; idx < static_cast<uint32_t>(entries_.size()); ++idx)
+            {
+                const size_t bucket = hashKey(entries_[idx].kv.first) & bucket_mask_;
+                entries_[idx].next = buckets_[bucket];
+                buckets_[bucket] = idx;
+            }
+        }
+
+        std::vector<Entry> entries_;
+        std::vector<uint32_t> buckets_;
+        size_t bucket_mask_{ 0U };
+        size_t max_entries_before_rehash_{ 0U };
+        double max_load_factor_{ 1.0 };
+    };
+
+    using GridMap = FlatGridMap;
 
     using iterator = typename GridMap::iterator;
     using const_iterator = typename GridMap::const_iterator;
@@ -108,7 +433,8 @@ public:
      *    called for each element in the cell. Processing stops if function returns false.
      * \return Whether we need to continue processing after this function
      */
-    bool processNearby(const types::geometry::Point2LL& query_pt, coord_t radius, const std::function<bool(const ElemT&)>& process_func) const;
+    template<typename Func>
+    bool processNearby(const types::geometry::Point2LL& query_pt, coord_t radius, Func&& process_func) const;
 
     /*! \brief Process elements from cells that might contain sought after points along a line.
      *
@@ -120,7 +446,8 @@ public:
      *    called for each element in the cells. Processing stops if function returns false.
      * \return Whether we need to continue processing after this function
      */
-    bool processLine(const std::pair<types::geometry::Point2LL, types::geometry::Point2LL> query_line, const std::function<bool(const Elem&)>& process_elem_func) const;
+    template<typename Func>
+    bool processLine(const std::pair<types::geometry::Point2LL, types::geometry::Point2LL>& query_line, Func&& process_elem_func) const;
 
 protected:
     /*! \brief Process elements from the cell indicated by \p grid_pt.
@@ -130,7 +457,8 @@ protected:
      *    called for each element in the cell. Processing stops if function returns false.
      * \return Whether we need to continue processing a next cell.
      */
-    bool processFromCell(const GridPoint& grid_pt, const std::function<bool(const Elem&)>& process_func) const;
+    template<typename Func>
+    bool processFromCell(const GridPoint& grid_pt, Func&& process_func) const;
 
     /*! \brief Map from grid locations (GridPoint) to elements (Elem). */
     GridMap grid_;
@@ -150,23 +478,21 @@ SparseGrid<ElemT>::SparseGrid(coord_t cell_size, size_t elem_reserve, double max
 }
 
 template<class ElemT>
-bool SparseGrid<ElemT>::processFromCell(const GridPoint& grid_pt, const std::function<bool(const Elem&)>& process_func) const
+template<typename Func>
+bool SparseGrid<ElemT>::processFromCell(const GridPoint& grid_pt, Func&& process_func) const
 {
-    auto grid_range = grid_.equal_range(grid_pt);
-    for (auto iter = grid_range.first; iter != grid_range.second; ++iter)
-    {
-        if (! process_func(iter->second))
-        {
-            return false;
-        }
-    }
-    return true;
+    return grid_.forEachInCell(grid_pt, process_func);
 }
 
 template<class ElemT>
-bool SparseGrid<ElemT>::processNearby(const types::geometry::Point2LL& query_pt, coord_t radius, const std::function<bool(const Elem&)>& process_func) const
+template<typename Func>
+bool SparseGrid<ElemT>::processNearby(const types::geometry::Point2LL& query_pt, coord_t radius, Func&& process_func) const
 {
-    return SquareGrid::processNearby(
+    if (grid_.empty())
+    {
+        return true;
+    }
+    return SquareGrid::processNearbyTemplate(
         query_pt,
         radius,
         [&process_func, this](const GridPoint& grid_pt)
@@ -176,26 +502,33 @@ bool SparseGrid<ElemT>::processNearby(const types::geometry::Point2LL& query_pt,
 }
 
 template<class ElemT>
-bool SparseGrid<ElemT>::processLine(const std::pair<types::geometry::Point2LL, types::geometry::Point2LL> query_line, const std::function<bool(const Elem&)>& process_elem_func)
-    const
+template<typename Func>
+bool SparseGrid<ElemT>::processLine(const std::pair<types::geometry::Point2LL, types::geometry::Point2LL>& query_line, Func&& process_elem_func) const
 {
-    const std::function<bool(const GridPoint&)> process_cell_func = [&process_elem_func, this](GridPoint grid_loc)
+    if (grid_.empty())
     {
-        return processFromCell(grid_loc, process_elem_func);
-    };
-    return processLineCells(query_line, process_cell_func);
+        return true;
+    }
+    return SquareGrid::processLineCellsTemplate(
+        query_line,
+        [&process_elem_func, this](const GridPoint& grid_loc)
+        {
+            return processFromCell(grid_loc, process_elem_func);
+        });
 }
 
 template<class ElemT>
 std::vector<typename SparseGrid<ElemT>::Elem> SparseGrid<ElemT>::getNearby(const types::geometry::Point2LL& query_pt, coord_t radius) const
 {
     std::vector<Elem> ret;
-    const std::function<bool(const Elem&)> process_func = [&ret](const Elem& elem)
-    {
-        ret.push_back(elem);
-        return true;
-    };
-    processNearby(query_pt, radius, process_func);
+    processNearby(
+        query_pt,
+        radius,
+        [&ret](const Elem& elem)
+        {
+            ret.push_back(elem);
+            return true;
+        });
     return ret;
 }
 
@@ -210,22 +543,24 @@ bool SparseGrid<ElemT>::getNearest(const types::geometry::Point2LL& query_pt, co
 {
     bool found = false;
     int64_t best_dist2 = static_cast<int64_t>(radius) * radius;
-    const std::function<bool(const Elem&)> process_func = [&query_pt, &elem_nearest, &found, &best_dist2, &precondition](const Elem& elem)
-    {
-        if (! precondition(elem))
+    processNearby(
+        query_pt,
+        radius,
+        [&query_pt, &elem_nearest, &found, &best_dist2, &precondition](const Elem& elem)
         {
+            if (! precondition(elem))
+            {
+                return true;
+            }
+            int64_t dist2 = types::geometry::vSize2(elem.point - query_pt);
+            if (dist2 < best_dist2)
+            {
+                found = true;
+                elem_nearest = elem;
+                best_dist2 = dist2;
+            }
             return true;
-        }
-        int64_t dist2 = types::geometry::vSize2(elem.point - query_pt);
-        if (dist2 < best_dist2)
-        {
-            found = true;
-            elem_nearest = elem;
-            best_dist2 = dist2;
-        }
-        return true;
-    };
-    processNearby(query_pt, radius, process_func);
+        });
     return found;
 }
 

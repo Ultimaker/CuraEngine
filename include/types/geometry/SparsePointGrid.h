@@ -78,16 +78,18 @@ template<class ElemT, class Locator>
 const ElemT* SparsePointGrid<ElemT, Locator>::getAnyNearby(const types::geometry::Point2LL& query_pt, coord_t radius)
 {
     const ElemT* ret = nullptr;
-    const std::function<bool(const ElemT&)>& process_func = [&ret, query_pt, radius, this](const ElemT& maybe_nearby)
-    {
-        if (types::geometry::shorterThan(m_locator(maybe_nearby) - query_pt, radius))
+    SparseGrid<ElemT>::processNearby(
+        query_pt,
+        radius,
+        [&ret, query_pt, radius, this](const ElemT& maybe_nearby)
         {
-            ret = &maybe_nearby;
-            return false;
-        }
-        return true;
-    };
-    SparseGrid<ElemT>::processNearby(query_pt, radius, process_func);
+            if (types::geometry::shorterThan(m_locator(maybe_nearby) - query_pt, radius))
+            {
+                ret = &maybe_nearby;
+                return false;
+            }
+            return true;
+        });
 
     return ret;
 }

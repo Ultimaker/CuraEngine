@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <cassert>
 #include <functional>
+#include <utility>
 
 #include "types/geometry/Point2LL.h"
 
@@ -34,6 +36,106 @@ public:
 
     using GridPoint = types::geometry::Point2LL;
     using grid_coord_t = coord_t;
+
+    /*! \brief Process cells along a line indicated by \p line using a templated callable without std::function overhead. */
+    template<typename Func>
+    bool processLineCellsTemplate(const std::pair<types::geometry::Point2LL, types::geometry::Point2LL>& line, Func&& process_cell_func) const
+    {
+        auto to_grid_coord = [this](const coord_t coord) -> grid_coord_t
+        {
+            return coord / cell_size_;
+        };
+        auto to_lower_coord = [this](const grid_coord_t grid_coord) -> coord_t
+        {
+            return grid_coord * cell_size_;
+        };
+        auto nonzero_sign = [](const grid_coord_t z) -> grid_coord_t
+        {
+            return (z >= 0) - (z < 0);
+        };
+
+        types::geometry::Point2LL start = line.first;
+        types::geometry::Point2LL end = line.second;
+        if (end.X < start.X)
+        { // make sure X increases between start and end
+            std::swap(start, end);
+        }
+
+        const GridPoint start_cell(to_grid_coord(start.X), to_grid_coord(start.Y));
+        const GridPoint end_cell(to_grid_coord(end.X), to_grid_coord(end.Y));
+        const coord_t y_diff = end.Y - start.Y;
+        const grid_coord_t y_dir = nonzero_sign(y_diff);
+
+        /* This line drawing algorithm iterates over the range of Y coordinates, and
+        for each Y coordinate computes the range of X coordinates crossed in one
+        unit of Y. These ranges are rounded to be inclusive, so effectively this
+        creates a "fat" line, marking more cells than a strict one-cell-wide path.*/
+        grid_coord_t x_cell_start = start_cell.X;
+        for (grid_coord_t cell_y = start_cell.Y; cell_y * y_dir <= end_cell.Y * y_dir; cell_y += y_dir)
+        { // for all Y from start to end
+            // nearest y coordinate of the cells in the next row
+            const coord_t nearest_next_y = to_lower_coord(cell_y + ((nonzero_sign(cell_y) == y_dir || cell_y == 0) ? y_dir : coord_t(0)));
+            grid_coord_t x_cell_end; // the X coord of the last cell to include from this row
+            if (y_diff == 0)
+            {
+                x_cell_end = end_cell.X;
+            }
+            else
+            {
+                const coord_t area = (end.X - start.X) * (nearest_next_y - start.Y);
+                // corresponding_x: the x coordinate corresponding to nearest_next_y
+                coord_t corresponding_x = start.X + area / y_diff;
+                x_cell_end = to_grid_coord(corresponding_x + ((corresponding_x < 0) && ((area % y_diff) != 0)));
+                if (x_cell_end < start_cell.X)
+                { // process at least one cell!
+                    x_cell_end = x_cell_start;
+                }
+            }
+
+            for (grid_coord_t cell_x = x_cell_start; cell_x <= x_cell_end; ++cell_x)
+            {
+                GridPoint grid_loc(cell_x, cell_y);
+                if (! process_cell_func(grid_loc))
+                {
+                    return false;
+                }
+                if (grid_loc == end_cell)
+                {
+                    return true;
+                }
+            }
+            // TODO: this causes at least a one cell overlap for each row, which
+            // includes extra cells when crossing precisely on the corners
+            // where positive slope where x > 0 and negative slope where x < 0
+            x_cell_start = x_cell_end;
+        }
+        assert(false && "We should have returned already before here!");
+        return false;
+    }
+
+    /*! \brief Process cells within \p radius of \p query_pt using a templated callable without std::function overhead. */
+    template<typename Func>
+    bool processNearbyTemplate(const types::geometry::Point2LL& query_pt, coord_t radius, Func&& process_func) const
+    {
+        const types::geometry::Point2LL min_loc(query_pt.X - radius, query_pt.Y - radius);
+        const types::geometry::Point2LL max_loc(query_pt.X + radius, query_pt.Y + radius);
+
+        const GridPoint min_grid(min_loc.X / cell_size_, min_loc.Y / cell_size_);
+        const GridPoint max_grid(max_loc.X / cell_size_, max_loc.Y / cell_size_);
+
+        for (coord_t grid_y = min_grid.Y; grid_y <= max_grid.Y; ++grid_y)
+        {
+            for (coord_t grid_x = min_grid.X; grid_x <= max_grid.X; ++grid_x)
+            {
+                GridPoint grid_pt(grid_x, grid_y);
+                if (! process_func(grid_pt))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
 
     /*! \brief Process cells along a line indicated by \p line.
      *
