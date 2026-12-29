@@ -126,7 +126,8 @@ void WallToolPaths::stitchToolPaths(std::vector<VariableWidthLines>& toolpaths, 
         VariableWidthLines stitched_polylines;
         VariableWidthLines closed_polygons;
         ExtrusionLineStitcher::stitch(wall_lines, stitched_polylines, closed_polygons, stitch_distance);
-        wall_lines = stitched_polylines; // replace input toolpaths with stitched polylines
+        wall_lines = std::move(stitched_polylines); // replace input toolpaths with stitched polylines
+        wall_lines.reserve(wall_lines.size() + closed_polygons.size());
 
         for (ExtrusionLine& wall_polygon : closed_polygons)
         {
@@ -177,24 +178,21 @@ void WallToolPaths::simplifyToolPaths(std::vector<VariableWidthLines>& toolpaths
     const Simplify simplifier(settings);
     for (auto& toolpath : toolpaths)
     {
-        toolpath = toolpath
-                 | ranges::views::transform(
-                       [&simplifier](auto& line)
-                       {
-                           auto line_ = line.is_closed_ ? simplifier.polygon(line) : simplifier.polyline(line);
-
-                           if (line_.is_closed_ && line_.size() >= 2 && line_.front() != line_.back())
-                           {
-                               line_.emplace_back(line_.front());
-                           }
-                           return line_;
-                       })
-                 | ranges::views::filter(
-                       [](const auto& line)
-                       {
-                           return ! line.empty();
-                       })
-                 | ranges::to_vector;
+        size_t write_idx = 0;
+        for (size_t read_idx = 0; read_idx < toolpath.size(); ++read_idx)
+        {
+            ExtrusionLine& line = toolpath[read_idx];
+            ExtrusionLine simplified = line.is_closed_ ? simplifier.polygon(line) : simplifier.polyline(line);
+            if (simplified.is_closed_ && simplified.size() >= 2 && simplified.front() != simplified.back())
+            {
+                simplified.emplace_back(simplified.front());
+            }
+            if (! simplified.empty())
+            {
+                toolpath[write_idx++] = std::move(simplified);
+            }
+        }
+        toolpath.resize(write_idx);
     }
 }
 
@@ -362,7 +360,7 @@ void WallToolPaths::generateNaiveInset()
             lines.push_back(std::move(extrusion_line));
         }
 
-        toolpaths_.push_back(lines);
+        toolpaths_.push_back(std::move(lines));
     }
 }
 
@@ -373,6 +371,15 @@ const std::vector<VariableWidthLines>& WallToolPaths::getToolPaths()
         return generate();
     }
     return toolpaths_;
+}
+
+std::vector<VariableWidthLines> WallToolPaths::extractToolPaths()
+{
+    if (! toolpaths_generated_)
+    {
+        generate();
+    }
+    return std::move(toolpaths_);
 }
 
 void WallToolPaths::pushToolPaths(std::vector<VariableWidthLines>& paths)
@@ -389,10 +396,8 @@ void WallToolPaths::separateOutInnerContour()
     // We'll remove all 0-width paths from the original toolpaths and store them separately as polygons.
     std::vector<VariableWidthLines> actual_toolpaths;
     actual_toolpaths.reserve(toolpaths_.size()); // A bit too much, but the correct order of magnitude.
-    std::vector<VariableWidthLines> contour_paths;
-    contour_paths.reserve(toolpaths_.size() / inset_count_);
     inner_contour_.clear();
-    for (const VariableWidthLines& inset : toolpaths_)
+    for (VariableWidthLines& inset : toolpaths_)
     {
         if (inset.empty())
         {
@@ -441,7 +446,7 @@ void WallToolPaths::separateOutInnerContour()
         }
         else
         {
-            actual_toolpaths.emplace_back(inset);
+            actual_toolpaths.emplace_back(std::move(inset));
         }
     }
     if (! actual_toolpaths.empty())
@@ -472,6 +477,19 @@ const Shape& WallToolPaths::getInnerContour()
         return outline_;
     }
     return inner_contour_;
+}
+
+Shape WallToolPaths::extractInnerContour()
+{
+    if (! toolpaths_generated_ && inset_count_ > 0)
+    {
+        generate();
+    }
+    else if (inset_count_ == 0)
+    {
+        return outline_;
+    }
+    return std::move(inner_contour_);
 }
 
 bool WallToolPaths::removeEmptyToolPaths(std::vector<VariableWidthLines>& toolpaths)
