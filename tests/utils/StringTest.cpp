@@ -4,6 +4,7 @@
 #include "utils/string.h"
 
 #include <gtest/gtest.h>
+#include <iomanip>
 
 #include "types/geometry/Point2LL.h"
 

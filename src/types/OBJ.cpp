@@ -4,6 +4,7 @@
 #include "types/OBJ.h"
 
 #include <fstream>
+#include <iomanip>
 #include <unordered_set>
 
 #include <range/v3/algorithm/find.hpp>
