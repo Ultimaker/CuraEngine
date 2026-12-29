@@ -51,7 +51,7 @@ public:
     };
 
     /*! Constructor for infill ordering optimizer. */
-    InfillOrderOptimizer();
+    explicit InfillOrderOptimizer(const types::geometry::Shape* wall_boundary);
 
     /*! Add a set of open polylines to be printed consecutively. */
     void addPart(InfillPartArea part_area, types::geometry::OpenLinesSet& lines);
@@ -177,6 +177,7 @@ private:
     static bool shouldPrintBefore(const InfillPart& part1, const InfillPart& part2);
 
 private:
+    const types::geometry::Shape* wall_boundary_; //!< Inner edge of the printed walls when infill should start at a wall.
     std::vector<InfillPart> infill_parts_;
 };
 } // namespace curaengine

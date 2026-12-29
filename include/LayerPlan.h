@@ -779,6 +779,7 @@ public:
      * \param extra_inwards_end_move_length The length of the extra inwards moves to be added at the end of each infill line
      * \param extra_inwards_move_contour The contour to be considered in order to add the inwards moves
      * \param max_distance_ignore_combing If the travel distance is less than this value, combing will be ignored. nullopt means use the default value.
+     * \param wall_boundary If supplied, start open lines at the wall when just one end touches it.
      */
     template<class LineType>
     void addLinesByOptimizer(
@@ -797,7 +798,8 @@ public:
         const types::coord_t extra_inwards_start_move_length = 0,
         const types::coord_t extra_inwards_end_move_length = 0,
         const types::geometry::MendedShape& extra_inwards_move_contour = types::geometry::MendedShape(),
-        const std::optional<types::coord_t> max_distance_ignore_combing = std::nullopt);
+        const std::optional<types::coord_t> max_distance_ignore_combing = std::nullopt,
+        const types::geometry::Shape* wall_boundary = nullptr);
 
     /*!
      * Add lines to the gcode with optimized order.

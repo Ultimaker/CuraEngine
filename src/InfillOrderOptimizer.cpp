@@ -24,7 +24,8 @@ using namespace utils;
 using types::operator""_r;
 
 
-InfillOrderOptimizer::InfillOrderOptimizer()
+InfillOrderOptimizer::InfillOrderOptimizer(const Shape* wall_boundary)
+    : wall_boundary_(wall_boundary)
 {
 }
 
@@ -477,7 +478,9 @@ void InfillOrderOptimizer::addInfillLinesToLayer(
         order_requirements,
         start_move_inwards_length,
         end_move_inwards_length,
-        MendedShape(&settings, SectionType::Infill, &infill_inner_contour));
+        MendedShape(&settings, SectionType::Infill, &infill_inner_contour),
+        std::nullopt,
+        wall_boundary_);
 }
 
 void InfillOrderOptimizer::addSkinSupportLinesToLayer(

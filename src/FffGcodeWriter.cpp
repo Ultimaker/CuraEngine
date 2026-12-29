@@ -1982,6 +1982,17 @@ bool FffGcodeWriter::processInfill(
     return added_something;
 }
 
+// Only a wall that has already been printed can anchor the start of a Lightning branch.
+static const Shape* lightningWallBoundary(const SliceLayerPart& part, const Settings& settings, const EFillMethod pattern, const size_t extruder_nr)
+{
+    if (pattern != EFillMethod::Lightning || part.wall_toolpaths.empty() || settings.get<bool>("infill_before_walls"))
+    {
+        return nullptr;
+    }
+    const char* wall_extruder = part.hasWallAtInsetIndex(1) ? "wall_x_extruder_nr" : "wall_0_extruder_nr";
+    return settings.get<ExtruderTrain&>(wall_extruder).extruder_nr_ == extruder_nr ? &part.inner_area : nullptr;
+}
+
 bool FffGcodeWriter::processMultiLayerInfill(
     LayerPlan& gcode_layer,
     const SliceMeshStorage& mesh,
@@ -2146,7 +2157,9 @@ bool FffGcodeWriter::processMultiLayerInfill(
                     order_requirements,
                     start_move_inwards_length,
                     end_move_inwards_length,
-                    MendedShape(&mesh.settings, SectionType::Infill, &infill_inner_contour));
+                    MendedShape(&mesh.settings, SectionType::Infill, &infill_inner_contour),
+                    std::nullopt,
+                    lightningWallBoundary(part, mesh.settings, infill_pattern, extruder_nr));
             }
         }
     }
@@ -2458,7 +2471,7 @@ bool FffGcodeWriter::processSingleLayerInfill(
 
     const auto skin_support_interlace_lines = mesh.settings.get<bool>("skin_support_interlace_lines");
 
-    InfillOrderOptimizer optimizer;
+    InfillOrderOptimizer optimizer(lightningWallBoundary(part, mesh.settings, pattern, extruder_nr));
     optimizer.addPart(InfillOrderOptimizer::InfillPartArea::Infill, infill_lines);
     optimizer.addPart(InfillOrderOptimizer::InfillPartArea::Infill, infill_polygons);
     optimizer.addPart(InfillOrderOptimizer::InfillPartArea::Infill, wall_tool_paths);

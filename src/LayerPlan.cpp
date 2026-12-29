@@ -2483,7 +2483,8 @@ void LayerPlan::addLinesByOptimizer(
     const coord_t extra_inwards_start_move_length,
     const coord_t extra_inwards_end_move_length,
     const MendedShape& extra_inwards_move_contour,
-    const std::optional<coord_t> max_distance_ignore_combing)
+    const std::optional<coord_t> max_distance_ignore_combing,
+    const Shape* wall_boundary)
 {
     Shape boundary;
     if (enable_travel_optimization && ! comb_boundary_minimum_.empty())
@@ -2530,6 +2531,34 @@ void LayerPlan::addLinesByOptimizer(
         }
     }
     order_optimizer.optimize();
+
+    // Keep the travel optimizer's order and the direction of branches that never reach a wall.
+    if (wall_boundary)
+    {
+        // Lightning roots stop half an extrusion width short of the wall's inner edge.
+        const coord_t reach = config.getLineWidth() / 2 + epsilon;
+        const auto wall_grid = polygon_utils::createLocToLineGrid(*wall_boundary, reach);
+        const auto touches_wall = [wall_boundary, &wall_grid, reach](const Point2LL& point)
+        {
+            const auto closest = polygon_utils::findClose(point, *wall_boundary, *wall_grid);
+            return closest && shorterThan(point - closest->location_, reach);
+        };
+
+        for (auto& path : order_optimizer.paths_)
+        {
+            const Polyline& line = *path.vertices_;
+            if (path.is_closed_ || ! line.isValid())
+            {
+                continue;
+            }
+            const size_t end_index = path.start_vertex_ == 0 ? line.size() - 1 : 0;
+            if (touches_wall(line[end_index]) && ! touches_wall(line[path.start_vertex_]))
+            {
+                path.start_vertex_ = end_index;
+                path.backwards_ = end_index != 0;
+            }
+        }
+    }
 
     addLinesInGivenOrder(
         order_optimizer.paths_,
@@ -4544,7 +4573,8 @@ template void LayerPlan::addLinesByOptimizer(
     const coord_t extra_inwards_start_move_length,
     const coord_t extra_inwards_end_move_length,
     const MendedShape& extra_inwards_move_contour,
-    const std::optional<coord_t> max_distance_ignore_combing);
+    const std::optional<coord_t> max_distance_ignore_combing,
+    const Shape* wall_boundary);
 
 template void LayerPlan::addLinesByOptimizer(
     const LinesSet<ClosedPolyline>& lines,
@@ -4561,6 +4591,7 @@ template void LayerPlan::addLinesByOptimizer(
     const coord_t extra_inwards_start_move_length,
     const coord_t extra_inwards_end_move_length,
     const MendedShape& extra_inwards_move_contour,
-    const std::optional<coord_t> max_distance_ignore_combing);
+    const std::optional<coord_t> max_distance_ignore_combing,
+    const Shape* wall_boundary);
 
 } // namespace curaengine
