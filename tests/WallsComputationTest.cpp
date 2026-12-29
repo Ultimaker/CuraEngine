@@ -145,7 +145,7 @@ TEST_F(WallsComputationTest, LightningIgnoresOnlyTheAlternateExtraWall)
         auto& layer = storage.layers[index];
         layer.parts.clear();
         layer.parts.emplace_back().outline = SingleShape{ square_shape.offset(-inset) };
-        WallsComputation(settings, LayerIndex(index)).generateWalls(&layer, SectionType::Wall);
+        WallsComputation(storage.settings, LayerIndex(index)).generateWalls(&layer, SectionType::Wall);
         auto& part = layer.parts.front();
         part.infill_area = part.inner_area;
     };
@@ -168,6 +168,15 @@ TEST_F(WallsComputationTest, LightningIgnoresOnlyTheAlternateExtraWall)
     // A 0.3 mm step needs support beyond the normal two walls and the 0.1 mm allowance.
     make_layer(1, mmToInt(0.3));
     EXPECT_TRUE(TestLightningGenerator(storage).overhang_per_layer.front().inside(Point2LL(mmToInt(1), mmToInt(10))));
+
+    // Spiralized bottoms add five more walls. Inset 2 is buried, so keep the overhang at the innermost wall.
+    storage.settings.add("magic_spiralize", "true");
+    storage.settings.add("initial_bottom_layers", "2");
+    storage.settings.add("support_enable", "false");
+    make_layer(0, 0);
+    make_layer(1, mmToInt(0.05));
+    EXPECT_TRUE(storage.layers[1].parts.front().hasWallAtInsetIndex(7));
+    EXPECT_TRUE(TestLightningGenerator(storage).overhang_per_layer.front().inside(Point2LL(mmToInt(3), mmToInt(10))));
     slice = previous_slice;
 }
 

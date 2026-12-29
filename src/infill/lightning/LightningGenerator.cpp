@@ -161,7 +161,9 @@ void LightningGenerator::generate(
             Shape extra_walls;
             for (const SliceLayerPart& part : mesh->layers[layer].parts)
             {
-                if (part.hasWallAtInsetIndex(wall_count))
+                // WallToolPaths orders non-empty inset groups from outside in. Spiralized bases can have deeper insets.
+                const auto& walls = part.wall_toolpaths;
+                if (! walls.empty() && walls.back().front().inset_idx_ == wall_count)
                 {
                     // Use the same infill wall inset as generateInitialInternalOverhangs on both edges.
                     const Shape expanded_infill = part.getOwnInfillArea().offset(extra_wall_width - wall_thickness);
