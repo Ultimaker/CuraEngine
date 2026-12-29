@@ -11,7 +11,10 @@
 
 #include <gtest/gtest.h>
 
+#include "Mesh.h"
 #include "ReadTestPolygons.h"
+#include "SkinInfillAreaComputation.h"
+#include "SliceMeshStorage.h"
 #include "Slicer.h"
 #include "types/Coord_t.h"
 #include "types/geometry/OpenPolyline.h"
@@ -31,6 +34,50 @@ using namespace infill;
 using namespace types;
 using namespace utils;
 
+
+TEST(CombinedInfillTest, OnlyDiscardThinRemnantsAlongTheWall)
+{
+    Mesh mesh;
+    mesh.settings_.add("cutting_mesh", "false");
+    mesh.settings_.add("anti_overhang_mesh", "false");
+    mesh.settings_.add("infill_mesh", "false");
+    mesh.settings_.add("top_layers", "0");
+    mesh.settings_.add("initial_bottom_layers", "0");
+    mesh.settings_.add("layer_height", "0.2");
+    mesh.settings_.add("infill_sparse_thickness", "0.4");
+    mesh.settings_.add("infill_line_distance", "3");
+    mesh.settings_.add("infill_line_width", "0.5");
+    SliceMeshStorage storage(&mesh, 3);
+
+    // The upper layer recedes 1 mm on the left and only 0.05 mm on the right.
+    auto& lower = storage.layers[1].parts.emplace_back();
+    lower.boundaryBox = AABB({ 0, 0 }, { 20300, 10000 });
+    lower.inner_area.push_back(AABB({ 0, 0 }, { 20000, 10000 }).toPolygon());
+    lower.inner_area.push_back(AABB({ 20100, 0 }, { 20300, 10000 }).toPolygon());
+    // A slightly larger skin region above also leaves a thin ring in the interior.
+    lower.infill_area = lower.inner_area.difference(AABB({ 4000, 4000 }, { 6000, 6000 }).toPolygon());
+    // The same narrow strip also exists as a denser region before the layers are combined.
+    const Shape dense_strip(AABB({ 19950, 0 }, { 20000, 10000 }).toPolygon());
+    lower.infill_area_per_combine_per_density = { { dense_strip }, { lower.infill_area } };
+
+    auto& upper = storage.layers[2].parts.emplace_back();
+    upper.boundaryBox = AABB({ 1000, 0 }, { 19950, 10000 });
+    upper.inner_area.push_back(upper.boundaryBox.toPolygon());
+    upper.infill_area = upper.inner_area.difference(AABB({ 3900, 3900 }, { 6100, 6100 }).toPolygon());
+    upper.infill_area_per_combine_per_density = { { upper.infill_area } };
+
+    SkinInfillAreaComputation::combineInfillLayers(storage);
+
+    EXPECT_TRUE(lower.infill_area_per_combine_per_density[0][0].inside({ 19975, 5000 }));
+    const Shape& remaining = lower.infill_area_per_combine_per_density[1][0];
+    EXPECT_FALSE(remaining.inside({ 19975, 5000 })); // Thin strip at the shared edge.
+    EXPECT_TRUE(remaining.inside({ 500, 5000 })); // Room for normal infill.
+    EXPECT_TRUE(remaining.inside({ 20200, 5000 })); // Separate thin island.
+    EXPECT_TRUE(remaining.inside({ 3950, 5000 })); // Between the combined region and skin.
+    EXPECT_FALSE(remaining.inside({ 10000, 5000 }));
+    ASSERT_EQ(upper.infill_area_per_combine_per_density[0].size(), 2);
+    EXPECT_TRUE(upper.infill_area_per_combine_per_density[0][1].inside({ 10000, 5000 }));
+}
 
 coord_t getPatternMultiplier(const EFillMethod& pattern)
 {
