@@ -14,6 +14,7 @@
 #include "routing/Comb.h"
 #include "routing/NozzleTempInsert.h"
 #include "types/Coord_t.h"
+#include "types/geometry/OpenLinesSet.h"
 
 // NOLINTBEGIN(*-magic-numbers)
 namespace curaengine
@@ -238,6 +239,37 @@ public:
         delete storage;
     }
 };
+
+TEST_F(LayerPlanTest, LightningStartsAtTheWallEvenWhenTheTipIsCloser)
+{
+    constexpr bool explicitly_closed = false;
+    const Shape inner_area{ Polygon{ { { -10000, -10000 }, { 10000, -10000 }, { 10000, 10000 }, { -10000, 10000 } }, explicitly_closed } };
+    const Point2LL tip(1000, 0);
+    const Point2LL anchor(9800, 0);
+    const OpenLinesSet branches{ OpenPolyline{ tip, { 4000, 2000 }, anchor } };
+    const GCodePathConfig config{ .type = PrintFeatureType::Infill, .line_width = 400, .layer_thickness = 100, .flow = 1.0_r };
+
+    constexpr bool optimize_travel = false;
+    constexpr bool reverse = false;
+    layer_plan.addLinesByOptimizer(
+        branches,
+        config,
+        SpaceFillType::Lines,
+        optimize_travel,
+        0,
+        1.0_r,
+        std::nullopt,
+        GCodePathConfig::fan_speed_default,
+        {},
+        reverse,
+        {},
+        0,
+        0,
+        {},
+        std::nullopt,
+        &inner_area);
+    EXPECT_EQ(layer_plan.getLastPlannedPositionOrStartingPosition(), tip);
+}
 
 // Test all combinations of these settings in parameterised tests.
 std::vector<std::string> retraction_enable = { "false", "true" };
