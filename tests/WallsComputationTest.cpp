@@ -233,5 +233,53 @@ TEST_F(WallsComputationTest, WallToolPathsGetWeakOrder)
     EXPECT_EQ(has_order_info.size(), n_paths) << "Every path should have order information.";
 }
 
+TEST_F(WallsComputationTest, RegionOrderMultiHoleTieBreakingAndDirection)
+{
+    auto make_square = [](coord_t min_x, coord_t min_y, coord_t max_x, coord_t max_y, size_t inset_idx)
+    {
+        ExtrusionLine line(inset_idx, false, true);
+        line.emplace_back(Point2LL(min_x, min_y), 400, inset_idx);
+        line.emplace_back(Point2LL(max_x, min_y), 400, inset_idx);
+        line.emplace_back(Point2LL(max_x, max_y), 400, inset_idx);
+        line.emplace_back(Point2LL(min_x, max_y), 400, inset_idx);
+        return line;
+    };
+
+    // Nested structure: outer_0 (outer wall) -> inner_1 (middle wall) -> hole_outer_0 (outer wall of hole)
+    // Plus a second hole inside outer_0: outer_0 -> inner_2 -> hole2_outer_0.
+    // inner_1 is distance 1 from both outer_0 and hole_outer_0; outer_0 comes first in vector, so outer_0 wins tie.
+    std::vector<ExtrusionLine> lines;
+    lines.push_back(make_square(0, 0, 100000, 100000, 0)); // 0: outer perimeter (outer wall)
+    lines.push_back(make_square(1000, 1000, 99000, 99000, 1)); // 1: inner wall of perimeter
+    lines.push_back(make_square(10000, 10000, 40000, 40000, 1)); // 2: inner wall around hole 1
+    lines.push_back(make_square(12000, 12000, 38000, 38000, 0)); // 3: hole 1 outer wall
+    lines.push_back(make_square(60000, 10000, 90000, 40000, 1)); // 4: inner wall around hole 2
+    lines.push_back(make_square(62000, 12000, 88000, 38000, 0)); // 5: hole 2 outer wall
+
+    const auto order_o2i = InsetOrderOptimizer::getRegionOrder(lines, true);
+    EXPECT_EQ(order_o2i.size(), 3);
+    auto has_edge = [](const InsetOrderOptimizer::value_type& map, const ExtrusionLine* from, const ExtrusionLine* to)
+    {
+        auto [b, e] = map.equal_range(from);
+        for (auto it = b; it != e; ++it)
+        {
+            if (it->second == to)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    EXPECT_TRUE(has_edge(order_o2i, &lines[0], &lines[1]));
+    EXPECT_TRUE(has_edge(order_o2i, &lines[3], &lines[2]));
+    EXPECT_TRUE(has_edge(order_o2i, &lines[5], &lines[4]));
+
+    const auto order_i2o = InsetOrderOptimizer::getRegionOrder(lines, false);
+    EXPECT_EQ(order_i2o.size(), 3);
+    EXPECT_TRUE(has_edge(order_i2o, &lines[1], &lines[0]));
+    EXPECT_TRUE(has_edge(order_i2o, &lines[2], &lines[3]));
+    EXPECT_TRUE(has_edge(order_i2o, &lines[4], &lines[5]));
+}
+
 } // namespace curaengine
 // NOLINTEND(*-magic-numbers)
