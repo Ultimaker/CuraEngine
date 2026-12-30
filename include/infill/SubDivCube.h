@@ -27,14 +27,17 @@ namespace curaengine::infill
 
 class SubDivCube
 {
+    struct OctreeProperties;
+
 public:
     /*!
      * Constructor for SubDivCube. Recursively calls itself eight times to flesh out the octree.
      * \param mesh contains infill layer data and settings
+     * \param octree_properties the properties of the octree that this cube is in
      * \param my_center the center of the cube
      * \param depth the recursion depth of the cube (0 is most recursed)
      */
-    SubDivCube(SliceMeshStorage& mesh, types::geometry::Point3LL& center, size_t depth);
+    SubDivCube(SliceMeshStorage& mesh, const std::shared_ptr<const OctreeProperties>& octree_properties, types::geometry::Point3LL& center, size_t depth);
 
     /*!
      * Precompute the octree of subdivided cubes
@@ -68,6 +71,15 @@ private:
     };
 
     /*!
+     * The properties that all cubes of an octree have in common. They depend on the settings of the mesh, so each mesh needs its own.
+     */
+    struct OctreeProperties
+    {
+        std::vector<CubeProperties> cube_properties_per_recursion_step; //!< precomputed array of basic properties of cubes based on recursion depth.
+        types::geometry::PointMatrix infill_rotation_matrix; //!< Horizontal rotation applied to infill
+    };
+
+    /*!
      * Rotates a point 120 degrees about the origin.
      * \param target the point to rotate.
      */
@@ -77,7 +89,7 @@ private:
      * Rotates a point to align it with the orientation of the infill.
      * \param target the point to rotate.
      */
-    static void rotatePointInitial(types::geometry::Point2LL& target);
+    void rotatePointInitial(types::geometry::Point2LL& target) const;
 
     /*!
      * Determines if a described theoretical cube should be subdivided based on if a sphere that encloses the cube touches the infill mesh.
@@ -104,13 +116,12 @@ private:
      */
     void addLineAndCombine(types::geometry::OpenLinesSet& group, types::geometry::Point2LL from, types::geometry::Point2LL to);
 
+    std::shared_ptr<const OctreeProperties> octree_properties_; //!< the properties of the octree that this cube is in
     size_t depth_; //!< the recursion depth of the cube (0 is most recursed)
     types::geometry::Point3LL center_; //!< center location of the cube in absolute coordinates
     std::array<std::shared_ptr<SubDivCube>, 8> children_; //!< pointers to this cube's eight octree children
-    static std::vector<CubeProperties> cube_properties_per_recursion_step_; //!< precomputed array of basic properties of cubes based on recursion depth.
     static types::Ratio radius_multiplier_; //!< multiplier for the bounding radius when determining if a cube should be subdivided
     static types::geometry::Point3Matrix rotation_matrix_; //!< The rotation matrix to get from axis aligned cubes to cubes standing on a corner point aligned with the infill_angle
-    static types::geometry::PointMatrix infill_rotation_matrix_; //!< Horizontal rotation applied to infill
     static types::coord_t radius_addition_; //!< addition to the bounding radius when determining if a cube should be subdivided
 };
 
