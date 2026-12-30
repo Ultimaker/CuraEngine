@@ -228,7 +228,7 @@ LayerIndex TreeSupport::precalculate(const SliceDataStorage& storage, std::vecto
             continue;
         }
 
-        for (const auto layer_idx : ranges::views::iota(1UL, mesh.overhang_areas.size() - z_distance_top_layers) | ranges::views::reverse)
+        for (const auto layer_idx : ranges::views::iota(0UL, mesh.overhang_areas.size() - z_distance_top_layers) | ranges::views::reverse)
         {
             // Look for max relevant layer.
             const Shape& overhang = mesh.overhang_areas[layer_idx + z_distance_top_layers];
