@@ -1629,8 +1629,11 @@ void moveUpFromModel(
     }
     else
     {
-        to_be_removed = stair_removal.unionPolygons(bottom_outline);
-        if (layer_idx % bottom_stair_step_layer_count == 0)
+        const bool is_last_layer_of_step = layer_idx % bottom_stair_step_layer_count == 0;
+        // The stair step is based on the model one layer above the last layer of the step. Without a bottom distance, support on that last layer can be right below the model, so
+        // the stair step doesn't apply there.
+        to_be_removed = is_last_layer_of_step && bottom_empty_layer_count == 0 ? bottom_outline : stair_removal.unionPolygons(bottom_outline);
+        if (is_last_layer_of_step)
         { // update stairs for next step
             const Shape supporting_bottom = storage.getLayerOutlines(LayerIndex(bottom_layer_nr) - 1, no_support, no_prime_tower);
             const Shape allowed_step_width = supporting_bottom.offset(support_bottom_stair_step_width).intersection(sloped_areas);
