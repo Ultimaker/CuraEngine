@@ -216,11 +216,7 @@ std::vector<SlicerLayer> Slicer::buildLayersWithHeight(
     // set (and initialize compensation for) initial layer, depending on slicing mode
     layers_res[0].z_ = slicing_tolerance == SlicingTolerance::Inclusive ? 0 : std::max(0LL, initial_layer_thickness - thickness);
     coord_t adjusted_layer_offset = initial_layer_thickness;
-    if (use_variable_layer_heights)
-    {
-        layers_res[0].z_ = (*adaptive_layers)[0].z_position_;
-    }
-    else if (slicing_tolerance == SlicingTolerance::Middle)
+    if (slicing_tolerance == SlicingTolerance::Middle)
     {
         layers_res[0].z_ = initial_layer_thickness / 2;
         adjusted_layer_offset = initial_layer_thickness + (thickness / 2);
@@ -231,7 +227,10 @@ std::vector<SlicerLayer> Slicer::buildLayersWithHeight(
     {
         if (use_variable_layer_heights)
         {
-            layers_res[layer_nr].z_ = (*adaptive_layers)[layer_nr].z_position_;
+            // The z position of an adaptive layer is its top. Slice at the same place within the layer as for layers of a fixed height: the middle or the bottom.
+            const AdaptiveLayer& adaptive_layer = (*adaptive_layers)[layer_nr];
+            const coord_t layer_bottom = adaptive_layer.z_position_ - adaptive_layer.layer_height_;
+            layers_res[layer_nr].z_ = slicing_tolerance == SlicingTolerance::Middle ? layer_bottom + (adaptive_layer.layer_height_ / 2) : layer_bottom;
         }
         else
         {
