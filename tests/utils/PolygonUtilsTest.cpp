@@ -7,6 +7,7 @@
 
 #include "types/Coord_t.h"
 #include "types/geometry/Point2LL.h"
+#include "types/geometry/PointMatrix.h"
 #include "types/geometry/Polygon.h"
 
 // NOLINTBEGIN(*-magic-numbers)
@@ -231,6 +232,84 @@ TEST_F(MoveInsideTest, outsidePointyCornerFail)
     ASSERT_NE(cpp.point_idx_, no_index) << "Couldn't ensure point inside close to " << from << ".";
     ASSERT_NE(cpp.poly_idx_, no_index) << "Couldn't ensure point inside close to " << from << ".";
     ASSERT_FALSE(! inside.inside(result)) << from << " could be moved outside to " << result << ", while it was designed to fail.";
+}
+
+TEST_F(MoveInsideTest, farFromZeroWidthSpike)
+{
+    // At the tip of a spike without any width, there is no direction that points to the inside. Next to the spike, its two sides point in opposite directions.
+    // A point far outside of the polygon should never be considered to be inside there, whichever way the spike points.
+    constexpr int distance = 100;
+    constexpr int64_t max_distance2 = 600 * 600;
+    const Polygon square_with_spike({ { 0, 0 }, { 10000, 0 }, { 10000, 5000 }, { 15000, 5000 }, { 10000, 5000 }, { 10000, 10000 }, { 0, 10000 } }, false);
+
+    for (const double angle : { 0.0, 90.0, 180.0, 270.0 })
+    {
+        const PointMatrix rotation(angle);
+        Polygon rotated = square_with_spike;
+        rotated.applyMatrix(rotation);
+        Shape inside;
+        inside.push_back(rotated);
+
+        for (const Point2LL& offset : { Point2LL(30000, 0), Point2LL(30000, 9000), Point2LL(30000, -9000), Point2LL(-1000, 1500), Point2LL(-1000, -1500) })
+        {
+            const Point2LL from = rotation.apply(Point2LL(15000, 5000) + offset);
+            Point2LL result(from);
+            const ClosestPointPolygon cpp = polygon_utils::ensureInsideOrOutside(inside, result, distance, max_distance2, &inside);
+            EXPECT_FALSE(cpp.isValid()) << from << " is too far away from the polygon to be moved inside.";
+            EXPECT_EQ(result, from) << from << " should not have been moved.";
+        }
+
+        // Points that are close enough should still be moved inside.
+        const Point2LL from = rotation.apply(Point2LL(15300, 5000));
+        Point2LL result(from);
+        const ClosestPointPolygon cpp = polygon_utils::ensureInsideOrOutside(inside, result, distance, max_distance2, &inside);
+        EXPECT_TRUE(cpp.isValid()) << "Couldn't ensure point inside close to " << from << ".";
+        EXPECT_TRUE(inside.inside(result)) << from << " couldn't be moved inside.";
+    }
+}
+
+TEST_F(MoveInsideTest, farFromZeroWidthSlit)
+{
+    // The same, but moving outside from the end of a slit without any width.
+    constexpr int distance = 100;
+    constexpr int64_t max_distance2 = 600 * 600;
+    const Polygon square_with_slit({ { 0, 0 }, { 10000, 0 }, { 10000, 5000 }, { 5000, 5000 }, { 10000, 5000 }, { 10000, 10000 }, { 0, 10000 } }, false);
+
+    for (const double angle : { 0.0, 90.0, 180.0, 270.0 })
+    {
+        const PointMatrix rotation(angle);
+        Polygon rotated = square_with_slit;
+        rotated.applyMatrix(rotation);
+        Shape inside;
+        inside.push_back(rotated);
+
+        const Point2LL from = rotation.apply(Point2LL(3000, 5000));
+        Point2LL result(from);
+        const ClosestPointPolygon cpp = polygon_utils::ensureInsideOrOutside(inside, result, -distance, max_distance2, &inside);
+        EXPECT_FALSE(cpp.isValid()) << from << " is too far away from the border of the polygon to be moved outside.";
+        EXPECT_EQ(result, from) << from << " should not have been moved.";
+    }
+}
+
+TEST_F(MoveInsideTest, farOnCorrectSide)
+{
+    // Points that are already on the correct side don't have to be moved, so it doesn't matter how far they are from the border.
+    constexpr int distance = 100;
+    constexpr int64_t max_distance2 = 600 * 600;
+    Shape ring;
+    ring.push_back(Polygon({ { 0, 0 }, { 30000, 0 }, { 30000, 30000 }, { 0, 30000 } }, false));
+    ring.push_back(Polygon({ { 10000, 10000 }, { 10000, 20000 }, { 20000, 20000 }, { 20000, 10000 } }, false));
+
+    for (const auto& [from, distance_inside] : { std::pair(Point2LL(5000, 15000), distance), // In the ring, moving inside.
+                                                 std::pair(Point2LL(22000, 22000), distance), // In the ring, closest to a corner of the hole.
+                                                 std::pair(Point2LL(15000, 14000), -distance), // In the hole, moving outside.
+                                                 std::pair(Point2LL(40000, 40000), -distance) }) // Out of the ring, moving outside.
+    {
+        Point2LL result(from);
+        const ClosestPointPolygon cpp = polygon_utils::ensureInsideOrOutside(ring, result, distance_inside, max_distance2, &ring);
+        EXPECT_TRUE(cpp.isValid()) << from << " is already on the correct side of the border.";
+        EXPECT_EQ(result, from) << from << " should not have been moved.";
+    }
 }
 
 struct FindCloseParameters

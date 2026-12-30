@@ -233,6 +233,15 @@ ClosestPointPolygon _moveInside2(const ClosestPointPolygon& closest_polygon_poin
     { // point was already on the correct side of the polygon
         if (types::geometry::vSize2(v_boundary_from) > distance * distance)
         { // [from] was already on the correct side of the boudary by enough distance
+            if (types::geometry::vSize2(v_boundary_from) > max_dist2)
+            { // The direction is unreliable at spikes without any width, so make sure that [from] is really on the correct side, because it is too far away to be moved.
+                const Polygon& closest_poly = *closest_polygon_point.poly_;
+                const bool is_inside = closest_poly.inside(from) == closest_poly.orientation(); // inside a hole is outside the part
+                if (is_inside != (distance > 0))
+                {
+                    return ClosestPointPolygon(closest_polygon_point.poly_); // stub with invalid indices to signify we haven't found any
+                }
+            }
             // don't change [from]
             return closest_polygon_point;
         }
