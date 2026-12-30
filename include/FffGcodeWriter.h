@@ -52,6 +52,7 @@ class FffGcodeWriter : public types::NoCopy
 {
     friend class FffProcessor; // Because FffProcessor exposes finalize (TODO)
     friend class DISABLED_FffGcodeWriterTest_SurfaceGetsExtraInfillLinesUnderIt_Test;
+    friend class SupportedSkinFanSpeedTest;
 
 private:
     types::coord_t max_object_height; //!< The maximal height of all previously sliced meshgroups, used to avoid collision when moving to the next meshgroup to print.

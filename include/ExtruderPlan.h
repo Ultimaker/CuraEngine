@@ -47,6 +47,7 @@ class ExtruderPlan
     FRIEND_TEST(ExtruderPlanPathsParameterizedTest, BackPressureCompensationHalf);
     FRIEND_TEST(ExtruderPlanTest, BackPressureCompensationEmptyPlan);
     friend class DISABLED_FffGcodeWriterTest_SurfaceGetsExtraInfillLinesUnderIt_Test;
+    friend class SupportedSkinFanSpeedTest;
     FRIEND_TEST(OverhangSpeedTest, SpeedFactorAppliedWhenMasksSet);
     FRIEND_TEST(OverhangSpeedTest, SpeedFactorSplitAtOverhangBoundary);
 #endif

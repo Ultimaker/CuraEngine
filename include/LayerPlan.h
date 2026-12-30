@@ -73,6 +73,7 @@ class LayerPlan : public types::NoCopy
 #ifdef BUILD_TESTS
     friend class AddTravelTest;
     friend class DISABLED_FffGcodeWriterTest_SurfaceGetsExtraInfillLinesUnderIt_Test;
+    friend class SupportedSkinFanSpeedTest;
     friend class AntiOozeAmountsTest;
     FRIEND_TEST(AntiOozeAmountsTest, ComputeAntiOozeAmounts);
     FRIEND_TEST(OverhangSpeedTest, SpeedFactorAppliedWhenMasksSet);

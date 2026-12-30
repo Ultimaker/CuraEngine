@@ -6,6 +6,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
+#include <set>
+#include <string>
+#include <tuple>
 #include <unordered_set>
 
 #include <scripta/logger.h>
@@ -17,11 +21,13 @@
 #include "LayerPlan.h"
 #include "Mesh.h"
 #include "Settings.h"
+#include "SkinPart.h"
 #include "Slice.h"
 #include "SliceDataStorage.h"
 #include "SliceLayerPart.h"
 #include "SliceMeshStorage.h"
 #include "arcus/MockCommunication.h"
+#include "types/geometry/AABB.h"
 #include "types/geometry/OpenPolyline.h"
 #include "types/geometry/Polygon.h"
 #include "utils/linear_alg_2d.h"
@@ -205,6 +211,96 @@ TEST_F(DISABLED_FffGcodeWriterTest, SurfaceGetsExtraInfillLinesUnderIt)
     if (checkPointIsPassed({ mmToInt(29), mmToInt(45) }, mmToInt(0.3)))
         ctr++;
     EXPECT_LE(ctr, 3) << "Selected points in the middle of the square should not be supported by sparse infill";
+}
+
+/*!
+ * Tests the fan speed of skin above support, for all the ways in which skin can be printed.
+ * The parameters are the top/bottom pattern, the extra skin wall count, the small skin width and whether the lines are in monotonic order.
+ */
+class SupportedSkinFanSpeedTest : public DISABLED_FffGcodeWriterTest, public testing::WithParamInterface<std::tuple<std::string, std::string, std::string, std::string>>
+{
+protected:
+    static constexpr double supported_skin_fan_speed = 80.0;
+
+    /*!
+     * Plan a thin ring of skin.
+     * \param has_support Whether there is support below the skin.
+     * \return The different fan speeds that the skin is printed with.
+     */
+    std::set<double> getFanSpeeds(const bool has_support)
+    {
+        constexpr LayerIndex layer_nr = 10;
+        constexpr size_t layer_count = 20;
+        const std::unique_ptr<SliceDataStorage> storage(setUpStorage());
+        settings->add("bridge_settings_enabled", "false");
+        settings->add("skin_monotonic", std::get<3>(GetParam()));
+        settings->add("skin_outline_count", std::get<1>(GetParam()));
+        settings->add("small_skin_width", std::get<2>(GetParam()));
+        settings->add("support_enable", "true");
+        settings->add("support_fan_enable", "true");
+        settings->add("support_supported_skin_fan_speed", std::to_string(supported_skin_fan_speed));
+        settings->add("top_bottom_extruder_nr", "0");
+        settings->add("top_bottom_pattern", std::get<0>(GetParam()));
+
+        // Settings that are missing in the file.
+        settings->add("bridge_wall_max_deviation", "0");
+        settings->add("material_delta_temperature_roofing", "0");
+        settings->add("scarf_split_distance", "0");
+        settings->add("wall_0_acceleration", "0");
+        settings->add("wall_0_deceleration", "0");
+        settings->add("wall_0_speed_split_distance", "0");
+
+        Scene& scene = Application::getInstance().current_slice_->scene;
+        scene.current_mesh_group = scene.mesh_groups.begin();
+        scene.current_mesh_group->settings.setParent(settings);
+
+        storage->support.supportLayers.resize(layer_count);
+        if (has_support)
+        {
+            for (SupportLayer& support_layer : storage->support.supportLayers)
+            {
+                support_layer.support_roof = outer_square;
+            }
+        }
+
+        Mesh mesh(*settings);
+        const SliceMeshStorage mesh_storage(&mesh, layer_count);
+        const auto layer_thickness = settings->get<coord_t>("layer_height");
+        const MeshPathConfigs mesh_config(mesh_storage, layer_thickness, layer_nr, { 1.0_r });
+        LayerPlan gcode_layer(*storage, layer_nr, layer_nr * layer_thickness, layer_thickness, 0, { FanSpeedLayerTimeSettings() }, 20, 10, 5000);
+        SkinPart skin_part;
+        // With this size, the lines of the zigzag pattern form a closed polygon.
+        skin_part.skin_fill.push_back(AABB({ mmToInt(40), mmToInt(40) }, { mmToInt(55), mmToInt(55) }).toPolygon());
+        skin_part.skin_fill = skin_part.skin_fill.difference(AABB({ mmToInt(40.76), mmToInt(40.76) }, { mmToInt(54.24), mmToInt(54.24) }).toPolygon());
+        constexpr size_t extruder_nr = 0;
+        fff_gcode_writer.processSkinPart(*storage, gcode_layer, mesh_storage, extruder_nr, mesh_config, skin_part);
+
+        std::set<double> fan_speeds;
+        for (const routing::GCodePath& path : gcode_layer.extruder_plans_.front().paths_)
+        {
+            if (! path.isTravelPath())
+            {
+                fan_speeds.insert(path.getFanSpeed());
+            }
+        }
+        return fan_speeds;
+    }
+};
+
+INSTANTIATE_TEST_SUITE_P(
+    SkinTypes,
+    SupportedSkinFanSpeedTest,
+    testing::Values(
+        std::make_tuple("lines", "0", "0", "true"),
+        std::make_tuple("lines", "1", "0", "true"),
+        std::make_tuple("lines", "0", "5", "true"), // Wider than the ring.
+        std::make_tuple("concentric", "0", "0", "true"),
+        std::make_tuple("zigzag", "0", "0", "false")));
+
+TEST_P(SupportedSkinFanSpeedTest, OnlyAboveSupport)
+{
+    EXPECT_THAT(getFanSpeeds(true), testing::ElementsAre(supported_skin_fan_speed));
+    EXPECT_THAT(getFanSpeeds(false), testing::ElementsAre(GCodePathConfig::fan_speed_default));
 }
 
 } // namespace curaengine

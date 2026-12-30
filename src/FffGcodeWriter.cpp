@@ -3433,6 +3433,14 @@ void FffGcodeWriter::processSkinPrintFeature(
     {
         added_something = true;
         gcode_layer.setIsInside(true); // going to print stuff inside print object
+
+        // Unlike the lines, the walls and polygons can only get their fan speed from the config.
+        GCodePathConfig loops_config = config;
+        if (fan_speed != GCodePathConfig::fan_speed_default)
+        {
+            loops_config.fan_speed = fan_speed;
+        }
+
         if (! skin_paths.empty())
         {
             // Add skin-walls a.k.a. skin-perimeters, skin-insets.
@@ -3448,14 +3456,14 @@ void FffGcodeWriter::processSkinPrintFeature(
                 gcode_layer,
                 mesh.settings,
                 extruder_nr,
-                config,
-                config,
-                config,
-                config,
-                config,
-                config,
-                bridge_config ? *bridge_config : config,
-                bridge_config ? *bridge_config : config,
+                loops_config,
+                loops_config,
+                loops_config,
+                loops_config,
+                loops_config,
+                loops_config,
+                bridge_config ? *bridge_config : loops_config,
+                bridge_config ? *bridge_config : loops_config,
                 wipe_dist,
                 wipe_dist,
                 extruder_nr,
@@ -3468,7 +3476,7 @@ void FffGcodeWriter::processSkinPrintFeature(
         if (! skin_polygons.empty())
         {
             gcode_layer.addTravel(skin_polygons[0][0]);
-            gcode_layer.addPolygonsByOptimizer(skin_polygons, config, mesh.settings, override_areas);
+            gcode_layer.addPolygonsByOptimizer(skin_polygons, loops_config, mesh.settings, override_areas);
         }
 
         if (ordering == LinesOrderingMethod::Monotonic || ordering == LinesOrderingMethod::Interlaced)
