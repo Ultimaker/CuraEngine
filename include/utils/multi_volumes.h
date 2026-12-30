@@ -30,6 +30,8 @@ namespace utils::multi_volumes
  *
  * Don't carve other cutting meshes.
  *
+ * Cutting meshes that have an extruder become regular meshes, unless they only remove a part of the other meshes.
+ *
  * \warning Overlapping cutting meshes result in overlapping volumes. \ref carveMultipleVolumes still needs to be called
  *
  * \param[in,out] volumes The outline data of each mesh

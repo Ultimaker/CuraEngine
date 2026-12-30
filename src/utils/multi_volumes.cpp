@@ -115,6 +115,42 @@ void generateMultipleVolumesOverlap(std::vector<Slicer*>& volumes)
 namespace utils::multi_volumes
 {
 
+/*!
+ * Get whether the settings of a mesh are such that nothing of the mesh itself is printed.
+ */
+static bool isEmpty(const Mesh& mesh)
+{
+    const Settings& settings = mesh.settings_;
+    return settings.get<size_t>("wall_line_count") == 0 && settings.get<size_t>("top_layers") == 0 && settings.get<size_t>("bottom_layers") == 0
+        && settings.get<coord_t>("infill_line_distance") == 0 && settings.get<ESurfaceMode>("magic_mesh_surface_mode") == ESurfaceMode::Normal;
+}
+
+/*!
+ * Get whether a cutting mesh removes a part of what is printed, without printing anything in its place.
+ */
+static bool isErasingMesh(const Mesh& cutting_mesh, const std::vector<Mesh>& meshes)
+{
+    if (! isEmpty(cutting_mesh))
+    {
+        return false;
+    }
+
+    bool cuts_printed_mesh = false; // If the other meshes are empty too, only their support is printed. The support of the cutting mesh is part of that.
+    for (const Mesh& mesh : meshes)
+    {
+        if (! mesh.isPrinted() || ! mesh.getAABB().hit(cutting_mesh.getAABB()))
+        {
+            continue;
+        }
+        if (mesh.settings_.get<bool>("infill_mesh"))
+        {
+            return false; // Infill meshes are also printed inside of empty meshes.
+        }
+        cuts_printed_mesh |= ! isEmpty(mesh);
+    }
+    return cuts_printed_mesh;
+}
+
 void carveCuttingMeshes(std::vector<Slicer*>& volumes, std::vector<Mesh>& meshes)
 {
     // Modifier mesh that change the extruder are treated differently: their volume is removed from regular meshes, then they are intersected with them, and the remainder
@@ -153,6 +189,7 @@ void carveCuttingMeshes(std::vector<Slicer*>& volumes, std::vector<Mesh>& meshes
         }
     }
 
+    std::vector<Mesh*> extruder_change_meshes;
     for (size_t carving_mesh_idx = 0; carving_mesh_idx < volumes.size(); ++carving_mesh_idx)
     {
         Mesh& cutting_mesh = meshes[carving_mesh_idx];
@@ -245,6 +282,16 @@ void carveCuttingMeshes(std::vector<Slicer*>& volumes, std::vector<Mesh>& meshes
         {
             // Starting now, consider this mesh as a regular mesh
             cutting_mesh.settings_.remove("cutting_mesh");
+            extruder_change_meshes.push_back(&cutting_mesh);
+        }
+    }
+
+    // Erasing meshes only had to be regular meshes for the other cutting meshes. From now on, the brim, support, etc. should not take them into account.
+    for (Mesh* mesh : extruder_change_meshes)
+    {
+        if (isErasingMesh(*mesh, meshes))
+        {
+            mesh->settings_.add("cutting_mesh", "true");
         }
     }
 }
