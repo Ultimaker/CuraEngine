@@ -647,7 +647,12 @@ void SkinInfillAreaComputation::generateGradualInfill(SliceMeshStorage& mesh)
     double n_skip_steps_per_gradual_step
         = std::max(1.0, std::ceil(gradual_infill_step_layer_count / layer_skip_count)); // only decrease layer_skip_count to make it a divisor of gradual_infill_step_layer_count
     layer_skip_count = gradual_infill_step_layer_count / n_skip_steps_per_gradual_step;
-    const size_t max_infill_steps = mesh.settings.get<size_t>("gradual_infill_steps");
+
+    // These patterns always print all of their lines, also in the less dense areas. Since the areas overlap, lines would be printed multiple times.
+    const EFillMethod infill_pattern = mesh.settings.get<EFillMethod>("infill_pattern");
+    const bool can_be_sparser
+        = infill_pattern != EFillMethod::CubicSubdiv && infill_pattern != EFillMethod::Cross && infill_pattern != EFillMethod::Cross3D && infill_pattern != EFillMethod::Lightning;
+    const size_t max_infill_steps = can_be_sparser ? mesh.settings.get<size_t>("gradual_infill_steps") : 0;
 
     const LayerIndex mesh_min_layer = mesh.settings.get<size_t>("initial_bottom_layers");
     const LayerIndex mesh_max_layer = mesh.layers.size() - 1 - mesh.settings.get<size_t>("top_layers");
