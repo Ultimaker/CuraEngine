@@ -51,6 +51,7 @@ class InsetOrderOptimizer;
 class FffGcodeWriter : public types::NoCopy
 {
     friend class FffProcessor; // Because FffProcessor exposes finalize (TODO)
+    friend class NextMeshGroupPositionTest;
     friend class DISABLED_FffGcodeWriterTest_SurfaceGetsExtraInfillLinesUnderIt_Test;
 
 private:
@@ -182,6 +183,17 @@ private:
      * \param storage The storage for which to determine the support infill angles.
      */
     void setSupportAngles(SliceDataStorage& storage);
+
+    /*!
+     * Get the position where the nozzle goes down to start with the next meshgroup.
+     *
+     * This is the corner of the bounding box of the meshgroup, or the closest position that is part of its first layer if nothing is printed at that corner. The print head has
+     * enough space there, as the front-end checks for collisions with the other meshgroups in the area that is printed, but not in the rest of the bounding box.
+     *
+     * \param[in] storage where the slice data is stored.
+     * \return The position where to go down.
+     */
+    static types::geometry::Point2LL getNextMeshGroupPosition(const SliceDataStorage& storage);
 
     /*!
      * Move up and over the already printed meshgroups to print the next meshgroup.

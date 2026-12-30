@@ -104,6 +104,95 @@ public:
     }
 };
 
+/*!
+ * Tests where the nozzle goes down to start with the next object, if the objects are printed one at a time.
+ */
+class NextMeshGroupPositionTest : public DISABLED_FffGcodeWriterTest
+{
+public:
+    std::unique_ptr<SliceDataStorage> storage;
+    std::unique_ptr<Mesh> mesh;
+
+    void SetUp() override
+    {
+        Application::getInstance().communication_ = std::make_shared<testing::NiceMock<MockCommunication>>();
+        storage.reset(setUpStorage());
+        settings->add("print_sequence", "one_at_a_time");
+        settings->add("adhesion_type", "none");
+        settings->add("build_volume_fan_nr", "0");
+        mesh = std::make_unique<Mesh>(*settings);
+    }
+
+    //! Set the first layer of the object to print next.
+    void setObject(const Shape& outline)
+    {
+        const AABB bounds(outline);
+        storage->model_min = Point3LL(bounds.min_, 0);
+        storage->print_layer_count = 1;
+        storage->meshes.push_back(std::make_shared<SliceMeshStorage>(mesh.get(), storage->print_layer_count));
+        storage->meshes.back()->layers[0].parts.emplace_back().print_outline = outline;
+    }
+
+    Point2LL getPositionAfterGoingDown()
+    {
+        fff_gcode_writer.processNextMeshGroupCode(*storage);
+        return fff_gcode_writer.gcode.getPositionXY();
+    }
+
+    static Shape makeShape(const std::initializer_list<Point2LL>& points)
+    {
+        Shape shape;
+        shape.emplace_back(ClipperLib::Path(points), false);
+        return shape;
+    }
+
+    //! A bar at 45 degrees, from the top left to the bottom right of its bounding box.
+    static Shape diagonalBar()
+    {
+        return makeShape({ { mmToInt(100), mmToInt(190) }, { mmToInt(190), mmToInt(100) }, { mmToInt(200), mmToInt(110) }, { mmToInt(110), mmToInt(200) } });
+    }
+};
+
+TEST_F(NextMeshGroupPositionTest, DiagonalObject)
+{
+    setObject(diagonalBar());
+    // The corner of the bounding box is 63.6 mm away from the bar, where the print head could hit an object that has been printed already.
+    EXPECT_EQ(getPositionAfterGoingDown(), Point2LL(mmToInt(145), mmToInt(145)));
+}
+
+TEST_F(NextMeshGroupPositionTest, StraightObject)
+{
+    setObject(makeShape({ { mmToInt(100), mmToInt(100) }, { mmToInt(200), mmToInt(100) }, { mmToInt(200), mmToInt(120) }, { mmToInt(100), mmToInt(120) } }));
+    EXPECT_EQ(getPositionAfterGoingDown(), Point2LL(mmToInt(100), mmToInt(100)));
+}
+
+TEST_F(NextMeshGroupPositionTest, Raft)
+{
+    settings->add("adhesion_type", "raft");
+    setObject(diagonalBar());
+    storage->raft_base_outline = diagonalBar().offset(mmToInt(15));
+    // The raft is printed first, so the nozzle doesn't have to get as far as the object.
+    const Point2LL position = getPositionAfterGoingDown();
+    EXPECT_NEAR(position.X, position.Y, 5);
+    EXPECT_NEAR(vSize(position - Point2LL(mmToInt(100), mmToInt(100))), mmToInt(63.64 - 15), 5);
+}
+
+TEST_F(NextMeshGroupPositionTest, RaftUnderCorner)
+{
+    settings->add("adhesion_type", "raft");
+    setObject(diagonalBar());
+    storage->raft_base_outline = makeShape({ { mmToInt(85), mmToInt(85) }, { mmToInt(215), mmToInt(85) }, { mmToInt(215), mmToInt(215) }, { mmToInt(85), mmToInt(215) } });
+    EXPECT_EQ(getPositionAfterGoingDown(), Point2LL(mmToInt(100), mmToInt(100)));
+}
+
+TEST_F(NextMeshGroupPositionTest, NothingToPrint)
+{
+    setObject(diagonalBar());
+    storage->print_layer_count = 0;
+    storage->meshes.back()->layers.clear();
+    EXPECT_EQ(getPositionAfterGoingDown(), Point2LL(mmToInt(100), mmToInt(100)));
+}
+
 TEST_F(DISABLED_FffGcodeWriterTest, SurfaceGetsExtraInfillLinesUnderIt)
 {
     // SETUP
