@@ -519,12 +519,16 @@ void TreeSupportTipGenerator::calculateRoofAreas(const SliceMeshStorage& mesh)
                 config_.support_line_distance / 2,
                 &config_.simplifier);
 
-            for (LayerIndex dtt_roof = 0; dtt_roof < support_roof_layers_ && layer_idx - dtt_roof >= 1; dtt_roof++)
+            // Branches need at least one layer below the roof. If there is no space for them, the roof itself has to start on the first layer.
+            const bool roof_on_first_layer = ! use_fake_roof_ && layer_idx <= support_roof_layers_;
+            const LayerIndex roof_layers = roof_on_first_layer ? layer_idx + 1 : std::min(layer_idx, LayerIndex{ support_roof_layers_ });
+
+            for (LayerIndex dtt_roof = 0; dtt_roof < roof_layers; dtt_roof++)
             {
                 const Shape forbidden_next = volumes_
                                                  .getAvoidance(
                                                      config_.getRadius(0),
-                                                     layer_idx - (dtt_roof + 1),
+                                                     std::max(layer_idx - (dtt_roof + 1), LayerIndex{ 0 }),
                                                      (only_gracious_ || ! config_.support_rests_on_model) ? AvoidanceType::Fast : AvoidanceType::Collision,
                                                      config_.support_rests_on_model,
                                                      ! xy_overrides_)
