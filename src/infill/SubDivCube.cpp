@@ -22,10 +22,8 @@ using namespace types::geometry;
 using namespace types;
 using namespace utils;
 
-std::vector<SubDivCube::CubeProperties> SubDivCube::cube_properties_per_recursion_step_;
 coord_t SubDivCube::radius_addition_ = 0;
 Point3Matrix SubDivCube::rotation_matrix_;
-PointMatrix SubDivCube::infill_rotation_matrix_;
 
 void SubDivCube::precomputeOctree(SliceMeshStorage& mesh, const Point2LL& infill_origin)
 {
@@ -40,14 +38,15 @@ void SubDivCube::precomputeOctree(SliceMeshStorage& mesh, const Point2LL& infill
         + utils::square(mesh.settings.get<coord_t>("machine_width") / 2));
     const coord_t max_side_length = furthest_dist_from_origin * 2;
 
+    const std::shared_ptr<OctreeProperties> octree_properties = std::make_shared<OctreeProperties>();
     size_t curr_recursion_depth = 0;
     const coord_t infill_line_distance = mesh.settings.get<coord_t>("infill_line_distance");
     if (infill_line_distance > 0)
     {
         for (coord_t curr_side_length = infill_line_distance * 2; curr_side_length < max_side_length * 2; curr_side_length *= 2)
         {
-            cube_properties_per_recursion_step_.emplace_back();
-            CubeProperties& cube_properties_here = cube_properties_per_recursion_step_.back();
+            octree_properties->cube_properties_per_recursion_step.emplace_back();
+            CubeProperties& cube_properties_here = octree_properties->cube_properties_per_recursion_step.back();
             cube_properties_here.side_length = curr_side_length;
             cube_properties_here.height = sqrt(3) * curr_side_length;
             cube_properties_here.square_height = sqrt(2) * curr_side_length;
@@ -80,17 +79,17 @@ void SubDivCube::precomputeOctree(SliceMeshStorage& mesh, const Point2LL& infill
     tilt.matrix[7] = one_over_sqrt_3;
     tilt.matrix[8] = one_over_sqrt_3;
 
-    infill_rotation_matrix_ = PointMatrix(infill_angle);
-    Point3Matrix infill_angle_mat(infill_rotation_matrix_);
+    octree_properties->infill_rotation_matrix = PointMatrix(infill_angle);
+    Point3Matrix infill_angle_mat(octree_properties->infill_rotation_matrix);
 
     rotation_matrix_ = infill_angle_mat.compose(tilt);
 
-    mesh.base_subdiv_cube = std::make_shared<SubDivCube>(mesh, center, curr_recursion_depth - 1);
+    mesh.base_subdiv_cube = std::make_shared<SubDivCube>(mesh, octree_properties, center, curr_recursion_depth - 1);
 }
 
 void SubDivCube::generateSubdivisionLines(const coord_t z, OpenLinesSet& result)
 {
-    if (cube_properties_per_recursion_step_.empty()) // Infill is set to 0%.
+    if (octree_properties_->cube_properties_per_recursion_step.empty()) // Infill is set to 0%.
     {
         return;
     }
@@ -110,7 +109,7 @@ void SubDivCube::generateSubdivisionLines(const coord_t z, OpenLinesSet& result)
 
 void SubDivCube::generateSubdivisionLines(const coord_t z, OpenLinesSet (&directional_line_groups)[3])
 {
-    CubeProperties cube_properties = cube_properties_per_recursion_step_[depth_];
+    CubeProperties cube_properties = octree_properties_->cube_properties_per_recursion_step[depth_];
 
     const coord_t z_diff = std::abs(z - center_.z_); //!< the difference between the cube center and the target layer.
     if (z_diff > cube_properties.height / 2) //!< this cube does not touch the target layer. Early exit.
@@ -150,20 +149,21 @@ void SubDivCube::generateSubdivisionLines(const coord_t z, OpenLinesSet (&direct
     }
 }
 
-SubDivCube::SubDivCube(SliceMeshStorage& mesh, Point3LL& center, size_t depth)
-    : depth_(depth)
+SubDivCube::SubDivCube(SliceMeshStorage& mesh, const std::shared_ptr<const OctreeProperties>& octree_properties, Point3LL& center, size_t depth)
+    : octree_properties_(octree_properties)
+    , depth_(depth)
     , center_(center)
 {
     if (depth_ == 0) // lowest layer, no need for subdivision, exit.
     {
         return;
     }
-    if (depth_ >= cube_properties_per_recursion_step_.size()) // Depth is out of bounds of what we pre-computed.
+    if (depth_ >= octree_properties_->cube_properties_per_recursion_step.size()) // Depth is out of bounds of what we pre-computed.
     {
         return;
     }
 
-    CubeProperties cube_properties = cube_properties_per_recursion_step_[depth];
+    CubeProperties cube_properties = octree_properties_->cube_properties_per_recursion_step[depth];
     Point3LL child_center;
     coord_t radius = double(cube_properties.height) / 4.0 + radius_addition_;
 
@@ -182,7 +182,7 @@ SubDivCube::SubDivCube(SliceMeshStorage& mesh, Point3LL& center, size_t depth)
         child_center = center + rotation_matrix_.apply(rel_child_center * int32_t(cube_properties.side_length / 4));
         if (isValidSubdivision(mesh, child_center, radius))
         {
-            children_[child_nr] = std::make_shared<SubDivCube>(mesh, child_center, depth - 1);
+            children_[child_nr] = std::make_shared<SubDivCube>(mesh, octree_properties, child_center, depth - 1);
             child_nr++;
         }
     }
@@ -252,9 +252,9 @@ coord_t SubDivCube::distanceFromPointToMesh(SliceMeshStorage& mesh, const LayerI
 }
 
 
-void SubDivCube::rotatePointInitial(Point2LL& target)
+void SubDivCube::rotatePointInitial(Point2LL& target) const
 {
-    target = infill_rotation_matrix_.apply(target);
+    target = octree_properties_->infill_rotation_matrix.apply(target);
 }
 
 void SubDivCube::rotatePoint120(Point2LL& target)
