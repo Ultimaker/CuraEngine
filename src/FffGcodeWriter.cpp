@@ -581,6 +581,28 @@ void FffGcodeWriter::setSupportAngles(SliceDataStorage& storage)
         = getInterfaceAngles(bottom_extruder, "support_bottom_angles", bottom_extruder.settings_.get<EFillMethod>("support_bottom_pattern"), "support_bottom_height");
 }
 
+Point2LL FffGcodeWriter::getNextMeshGroupPosition(const SliceDataStorage& storage)
+{
+    const Point2LL corner(storage.model_min.x_, storage.model_min.y_);
+    if (storage.print_layer_count == 0)
+    {
+        return corner;
+    }
+
+    constexpr bool include_support = true;
+    constexpr bool include_prime_tower = false;
+    const Shape first_layer = storage.getLayerOutlines(-LayerIndex(raft::getTotalExtraLayers()), include_support, include_prime_tower);
+
+    constexpr bool border_result = true;
+    if (first_layer.inside(corner, border_result))
+    {
+        return corner;
+    }
+
+    const ClosestPointPolygon closest = polygon_utils::findClosest(corner, first_layer);
+    return closest.isValid() ? closest.location_ : corner;
+}
+
 void FffGcodeWriter::processNextMeshGroupCode(const SliceDataStorage& storage)
 {
     const Application& application = Application::getInstance();
@@ -616,7 +638,7 @@ void FffGcodeWriter::processNextMeshGroupCode(const SliceDataStorage& storage)
     gcode.writeTravel(Point3LL(gcode.getPositionXY(), travel_z), speed_travel_z);
 
     apply_acceleration(acceleration_travel_xy);
-    gcode.writeTravel(Point3LL(storage.model_min.x_, storage.model_min.y_, travel_z), speed_travel_xy);
+    gcode.writeTravel(Point3LL(getNextMeshGroupPosition(storage), travel_z), speed_travel_xy);
 
     apply_acceleration(acceleration_travel_z);
     const coord_t target_z = settings.get<coord_t>("layer_height_0") + (settings.get<bool>("retraction_hop_enabled") ? settings.get<coord_t>("retraction_hop") : 0);
