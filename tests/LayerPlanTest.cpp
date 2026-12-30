@@ -11,6 +11,8 @@
 #include "RetractionConfig.h"
 #include "Slice.h"
 #include "SliceDataStorage.h"
+#include "arcus/MockCommunication.h"
+#include "gcode/GCodeExport.h"
 #include "routing/Comb.h"
 #include "routing/NozzleTempInsert.h"
 #include "types/Coord_t.h"
@@ -577,6 +579,124 @@ TEST_P(AddTravelTest, NoUnretractBeforeLastTravelMoveIfNoPriorRetraction)
     if (! result.retract)
     {
         EXPECT_FALSE(result.unretract_before_last_travel_move) << "If no retraction has been issued, then there should also be no unretraction before the last travel move.";
+    }
+}
+
+/*!
+ * Parameters for the CoastingSpeedTest class.
+ */
+struct CoastingSpeedParameters
+{
+    std::string name; //!< The name of the test case.
+    coord_t wall_length; //!< The length of each of the four sides of the wall. A short wall is slowed down to reach the minimum layer time.
+    bool slowed_down; //!< Whether the wall is expected to be slowed down.
+};
+
+/*!
+ * Tests the speed at which the last part of a wall is coasted.
+ */
+class CoastingSpeedTest : public LayerPlanTest, public testing::WithParamInterface<CoastingSpeedParameters>
+{
+public:
+    void SetUp() override
+    {
+        LayerPlanTest::SetUp();
+
+        settings->add("coasting_enable", "true");
+        settings->add("coasting_volume", "0.08"); // 2 mm of the wall below.
+        settings->add("coasting_min_volume", "0.8");
+        settings->add("coasting_speed", "90");
+
+        // Other settings that are required to write g-code.
+        settings->add("acceleration_enabled", "false");
+        settings->add("acceleration_travel_enabled", "false");
+        settings->add("build_volume_fan_nr", "0");
+        settings->add("cool_lift_head", "false");
+        settings->add("flow_rate_extrusion_offset_factor", "0");
+        settings->add("flow_rate_max_extrusion_offset", "0");
+        settings->add("jerk_enabled", "false");
+        settings->add("jerk_travel_enabled", "false");
+        settings->add("retract_at_layer_change", "false");
+        settings->add("speed_z_hop", "10");
+        Settings& scene_settings = Application::getInstance().current_slice_->scene.settings;
+        scene_settings.add("cool_during_extruder_switch", "unchanged");
+        scene_settings.add("machine_scale_fan_speed_zero_to_one", "false");
+    }
+
+    void TearDown() override
+    {
+        Application::getInstance().communication_ = nullptr;
+        LayerPlanTest::TearDown();
+    }
+};
+
+INSTANTIATE_TEST_SUITE_P(
+    MinimumLayerTime,
+    CoastingSpeedTest,
+    testing::Values(
+        CoastingSpeedParameters{ .name = "SlowedDown", .wall_length = mmToInt(20), .slowed_down = true },
+        CoastingSpeedParameters{ .name = "FullSpeed", .wall_length = mmToInt(100), .slowed_down = false }),
+    [](const testing::TestParamInfo<CoastingSpeedParameters>& info)
+    {
+        return info.param.name;
+    });
+
+/*!
+ * Tests that the coasting speed is relative to the speed at which the wall is actually printed.
+ */
+TEST_P(CoastingSpeedTest, RelativeToWallSpeed)
+{
+    const GCodePathConfig wall_config{
+        .type = PrintFeatureType::OuterWall,
+        .line_width = mmToInt(0.4),
+        .layer_thickness = mmToInt(0.1),
+        .flow = 1.0_r,
+        .speed_derivatives = SpeedDerivatives{ Velocity{ 50.0 }, Acceleration{ 1000.0 }, Velocity{ 10.0 } },
+    };
+    const coord_t length = GetParam().wall_length;
+    layer_plan.addExtrusionMove(Point3LL(length, 0, 0), wall_config, SpaceFillType::Lines);
+    layer_plan.addExtrusionMove(Point3LL(length, length, 0), wall_config, SpaceFillType::Lines);
+    layer_plan.addExtrusionMove(Point3LL(0, length, 0), wall_config, SpaceFillType::Lines);
+    layer_plan.addExtrusionMove(Point3LL(0, mmToInt(1), 0), wall_config, SpaceFillType::Lines);
+    layer_plan.addExtrusionMove(Point3LL(0, 0, 0), wall_config, SpaceFillType::Lines, 0.9_r); // A different flow gives a separate path, which is coasted entirely.
+    layer_plan.processFanSpeedAndMinimalLayerTime(Point2LL(0, 0));
+
+    std::vector<double> wall_speeds;
+    std::vector<double> coasting_speeds;
+    const auto communication = std::make_shared<testing::NiceMock<MockCommunication>>();
+    ON_CALL(*communication, sendLineTo)
+        .WillByDefault(
+            [&](const PrintFeatureType& type, const Point3LL&, const coord_t&, const coord_t&, const Velocity& speed, const PrintSegmentAttributes&)
+            {
+                if (type == PrintFeatureType::OuterWall)
+                {
+                    wall_speeds.push_back(speed);
+                }
+                else if (! wall_speeds.empty()) // Moves without extrusion after the wall was started.
+                {
+                    coasting_speeds.push_back(speed);
+                }
+            });
+    Application::getInstance().communication_ = communication;
+
+    gcode::GCodeExport gcode;
+    gcode.setFilamentDiameter(0, mmToInt(1.75));
+    layer_plan.writeGCode(gcode);
+
+    ASSERT_EQ(wall_speeds.size(), 4) << "The wall should be printed up to the point where coasting starts, somewhere in the fourth side.";
+    ASSERT_EQ(coasting_speeds.size(), 2) << "The last part of the fourth side should be coasted, and then the entire last path.";
+    const double wall_speed = wall_speeds.back();
+    if (GetParam().slowed_down)
+    {
+        EXPECT_LT(wall_speed, 20.0) << "The wall should be slowed down to reach the minimum layer time.";
+    }
+    else
+    {
+        EXPECT_DOUBLE_EQ(wall_speed, 50.0);
+    }
+    for (const double coasting_speed : coasting_speeds)
+    {
+        EXPECT_NEAR(coasting_speed, wall_speed * 0.9, 0.001);
     }
 }
 

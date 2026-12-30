@@ -4286,6 +4286,7 @@ bool LayerPlan::writePathWithCoasting(
     const std::vector<GCodePath>& paths = extruder_plan.paths_;
     const GCodePath& path = paths[path_idx];
     const ExtruderTrain& extruder = Application::getInstance().current_slice_->scene.extruders[extruder_plan.extruder_nr_];
+    const double extrude_speed = path.config.getSpeed() * path.speed_factor * path.speed_back_pressure_factor;
 
     if (path_coasting.apply_coasting == ApplyCoasting::CoastEntirePath)
     {
@@ -4293,7 +4294,6 @@ bool LayerPlan::writePathWithCoasting(
     }
     else
     {
-        const double extrude_speed = path.config.getSpeed() * path.speed_factor * path.speed_back_pressure_factor;
         coasting_start_index = path_coasting.coasting_start_index;
 
         // write normal extrude path, followed by split extrusion to coasting starting point
@@ -4319,7 +4319,7 @@ bool LayerPlan::writePathWithCoasting(
         insertTempOnTime(time, path_idx);
 
         const Ratio coasting_speed_modifier = extruder.settings_.get<Ratio>("coasting_speed");
-        const Velocity speed = Velocity(coasting_speed_modifier * path.config.getSpeed());
+        const Velocity speed = Velocity(coasting_speed_modifier * extrude_speed);
         writeTravelRelativeZ(gcode, path.points[point_idx], speed, path.z_offset);
 
         previous_position = path.points[point_idx];
