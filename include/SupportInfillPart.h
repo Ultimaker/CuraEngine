@@ -38,6 +38,7 @@ struct SupportInfillPart
         wall_toolpaths_; //!< Any walls go here, not in the areas, where they could be combined vertically (don't combine walls). Binned by inset_idx.
 
     types::coord_t custom_line_distance_; //!< The distance between support infill lines. 0 means use the default line distance instead.
+    types::coord_t inner_brim_width_{ 0 }; //!< How far the edge of the infill area was moved inwards to make room for the support brim or the inner support base.
     bool use_fractional_config_; //!< Request to use the configuration used to fill a partial layer height here, instead of the normal full layer height configuration.
 
     SupportInfillPart(

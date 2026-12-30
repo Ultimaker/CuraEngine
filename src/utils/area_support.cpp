@@ -320,6 +320,7 @@ void generateSupportBase(SliceDataStorage& storage)
                     const Shape support_inside_area = part_to_process->outline_.offset(-part_to_process->inset_width_to_generate_);
                     InsetOutset base_insets = polygon_utils::generateInsetOutset(support_inside_area, -base_inside_extra_width, support_line_width);
                     part_to_process->base_inside_contour_ = support_inside_area.offset(base_insets.final_contour_offset);
+                    part_to_process->inner_brim_width_ = -base_insets.final_contour_offset;
                     for (Shape& base_inset : base_insets.walls)
                     {
                         support_layer.base.reserve(support_layer.base.size() + base_insets.walls.size());

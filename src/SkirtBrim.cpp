@@ -760,6 +760,10 @@ void SkirtBrim::generateSupportBrim()
         const coord_t inside_brim_width = brim_line_width * inside_brim_line_count;
         const Shape brim_area = support_outline.difference(support_outline.offset(-inside_brim_width));
         support_layer.excludeAreasFromSupportInfillAreas(brim_area, AABB(brim_area));
+        for (SupportInfillPart& part : support_layer.support_infill_parts)
+        {
+            part.inner_brim_width_ = inside_brim_width;
+        }
 
         generateSupportInsideBrim(settings, support_outline, inside_brim_width, brim_line_width);
     }

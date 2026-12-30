@@ -3,6 +3,7 @@
 
 #include "infill/Infill.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <utility>
 
@@ -11,9 +12,11 @@
 
 #include <gtest/gtest.h>
 
+#include "Application.h"
 #include "ReadTestPolygons.h"
 #include "Slicer.h"
 #include "types/Coord_t.h"
+#include "types/geometry/AABB.h"
 #include "types/geometry/OpenPolyline.h"
 
 // #define TEST_INFILL_SVG_OUTPUT
@@ -301,6 +304,134 @@ TEST_P(InfillTest, TestInfillSanity)
     }
     ASSERT_LE(std::abs(padded_shape_outline.intersection(result_polygon_lines, restitch).length() - result_polygon_lines.length()), maximum_error)
         << "Infill (lines) should not be outside target polygon.";
+}
+
+/*!
+ * Generate concentric infill.
+ *
+ * \param area The area to fill.
+ * \param line_distance The distance between the lines.
+ * \param removed_edge_width How much was removed from the edge of the area before.
+ * \return The generated lines.
+ */
+VariableWidthLines generateConcentricLines(const Shape& area, const coord_t line_distance, const coord_t removed_edge_width)
+{
+    constexpr bool zig_zaggify = false;
+    constexpr bool connect_polygons = false;
+    constexpr size_t wall_count = 0;
+    constexpr coord_t small_area_width = 0;
+    constexpr bool skip_line_stitching = false;
+    constexpr bool fill_gaps = true;
+    constexpr bool connected_zigzags = false;
+    constexpr bool use_endpieces = false;
+    constexpr bool skip_some_zags = false;
+    constexpr size_t zag_skip_count = 0;
+    constexpr coord_t pocket_size = 0;
+    Infill infill(
+        EFillMethod::Concentric,
+        zig_zaggify,
+        connect_polygons,
+        area,
+        infill_line_width,
+        line_distance,
+        infill_overlap,
+        infill_multiplier,
+        fill_angle,
+        z,
+        shift,
+        max_resolution,
+        max_deviation,
+        wall_count,
+        small_area_width,
+        Point2LL(),
+        skip_line_stitching,
+        fill_gaps,
+        connected_zigzags,
+        use_endpieces,
+        skip_some_zags,
+        zag_skip_count,
+        pocket_size,
+        removed_edge_width);
+
+    Settings settings;
+    settings.add("fill_outline_gaps", "false");
+    settings.add("meshfix_fluid_motion_enabled", "false");
+    settings.add("meshfix_maximum_deviation", "0.005");
+    settings.add("meshfix_maximum_extrusion_area_deviation", "2000");
+    settings.add("meshfix_maximum_resolution", "0.01");
+    settings.add("min_bead_width", "0.3");
+    settings.add("min_even_wall_line_width", "0.3");
+    settings.add("min_feature_size", "0.1");
+    settings.add("min_odd_wall_line_width", "0.3");
+    settings.add("min_wall_line_width", "0.3");
+    settings.add("wall_distribution_count", "1");
+    settings.add("wall_line_width_0", "0.35");
+    settings.add("wall_line_width_x", "0.35");
+    settings.add("wall_transition_angle", "10");
+    settings.add("wall_transition_filter_deviation", "0.1");
+    settings.add("wall_transition_filter_distance", "100");
+    settings.add("wall_transition_length", "0.4");
+
+    std::vector<VariableWidthLines> toolpaths;
+    Shape result_polygons;
+    OpenLinesSet result_lines;
+    constexpr int layer_index = 0;
+    infill.generate(toolpaths, result_polygons, result_lines, settings, layer_index, SectionType::Support, nullptr, nullptr);
+
+    VariableWidthLines lines;
+    for (const VariableWidthLines& toolpath : toolpaths)
+    {
+        lines.insert(lines.end(), toolpath.begin(), toolpath.end());
+    }
+    return lines;
+}
+
+/*!
+ * Tests whether concentric lines stay in place when the edge of the area was removed to make room for a support brim. Otherwise the lines on the next layer, which has no brim, are
+ * printed over air.
+ */
+TEST(ConcentricInfillTest, LinesStayInPlaceWithoutEdge)
+{
+    Application::getInstance().startThreadPool();
+
+    Shape area;
+    area.push_back(AABB(Point2LL(0, 0), Point2LL(40000, 30000)).toPolygon());
+
+    for (const coord_t line_distance : { 1000, 2000, 2667 })
+    {
+        const VariableWidthLines all_lines = generateConcentricLines(area, line_distance, 0);
+        for (const coord_t removed_edge_width : { 350, 1200, 1750, 2000, 4000 })
+        {
+            SCOPED_TRACE(fmt::format("line distance {}, removed edge width {}", line_distance, removed_edge_width));
+            const Shape remaining_area = area.offset(-removed_edge_width);
+
+            std::vector<AABB> expected_lines;
+            for (const ExtrusionLine& line : all_lines)
+            {
+                if (remaining_area.inside(line.front().p_, true))
+                {
+                    expected_lines.emplace_back(line.toPolygon());
+                }
+            }
+            ASSERT_FALSE(expected_lines.empty());
+
+            const VariableWidthLines lines = generateConcentricLines(remaining_area, line_distance, removed_edge_width);
+            EXPECT_EQ(lines.size(), expected_lines.size());
+            for (const AABB& expected_line : expected_lines)
+            {
+                const bool has_line = std::any_of(
+                    lines.begin(),
+                    lines.end(),
+                    [&expected_line](const ExtrusionLine& line)
+                    {
+                        const AABB actual_line(line.toPolygon());
+                        constexpr coord_t maximum_error = 20_mu; // Rounding error, which adds up per line.
+                        return shorterThan(actual_line.min_ - expected_line.min_, maximum_error) && shorterThan(actual_line.max_ - expected_line.max_, maximum_error);
+                    });
+                EXPECT_TRUE(has_line) << "There should be a line from " << expected_line.min_ << " to " << expected_line.max_;
+            }
+        }
+    }
 }
 
 } // namespace curaengine
