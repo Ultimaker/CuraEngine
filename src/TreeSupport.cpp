@@ -1974,6 +1974,8 @@ void TreeSupport::dropNonGraciousAreas(
             {
                 std::vector<std::pair<LayerIndex, Shape>>& dropped_down_area = dropped_down_areas[idx];
                 Shape rest_support = layer_tree_polygons[linear_data[idx].first][elem].intersection(volumes_.getAccumulatedPlaceable0(linear_data[idx].first));
+                const double half_area = rest_support.area() / 2;
+                std::optional<size_t> layers_until_stable; // How many layers have to be added until at least half of the area is supported.
                 for (LayerIndex counter = 1; rest_support.area() > 1 && counter < linear_data[idx].first && ! rest_support.empty(); ++counter)
                 {
                     const LayerIndex layer_index = linear_data[idx].first - counter;
@@ -1983,7 +1985,18 @@ void TreeSupport::dropNonGraciousAreas(
                         // Remove parts of the support that are absorbed by the actual trees
                         rest_support = rest_support.difference(layer_tree_polygon.offset(-epsilon));
                     }
+                    if (! layers_until_stable && rest_support.area() <= half_area)
+                    {
+                        layers_until_stable = dropped_down_area.size();
+                    }
                     dropped_down_area.emplace_back(layer_index, rest_support);
+                }
+
+                if (layers_until_stable && static_cast<coord_t>(dropped_down_area.size() - *layers_until_stable) * config.layer_height > config.getRadius(elem))
+                {
+                    // The branch can stand on the supported half. The rest doesn't land nearby, so it would only become a thin and loose column next to the branch or model.
+                    dropped_down_area.erase(dropped_down_area.begin() + *layers_until_stable, dropped_down_area.end());
+                    rest_support.clear();
                 }
 
                 if (! rest_support.empty())

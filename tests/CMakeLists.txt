@@ -17,6 +17,7 @@ set(TESTS_SRC_BASE
         PathOrderMonotonicTest
         TimeEstimateCalculatorTest
         WallsComputationTest
+        TreeSupportDropTest
 )
 
 set(TESTS_SRC_INTEGRATION
