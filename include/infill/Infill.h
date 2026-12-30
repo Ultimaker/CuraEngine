@@ -60,6 +60,7 @@ class Infill
     size_t zag_skip_count_{}; //!< (ZigZag) To skip one zag in every N if skip some zags is enabled
     types::coord_t pocket_size_{}; //!< The size of the pockets at the intersections of the fractal in the cross 3d pattern
     bool mirror_offset_{}; //!< Indication in which offset direction the extra infill lines are made
+    types::coord_t removed_edge_width_{}; //!< (Concentric) How much was removed from the edge of the area before. The lines stay where they would be without removing it.
 
 
     constexpr bool calcConnectLines(const types::EFillMethod pattern, const bool zig_zaggify)
@@ -164,7 +165,8 @@ public:
         bool use_endpieces,
         bool skip_some_zags,
         size_t zag_skip_count,
-        types::coord_t pocket_size) noexcept
+        types::coord_t pocket_size,
+        types::coord_t removed_edge_width = 0) noexcept
         : pattern_{ pattern }
         , zig_zaggify_{ zig_zaggify }
         , connect_polygons_{ connect_polygons }
@@ -190,6 +192,7 @@ public:
         , zag_skip_count_{ zag_skip_count }
         , pocket_size_{ pocket_size }
         , mirror_offset_{ zig_zaggify }
+        , removed_edge_width_{ removed_edge_width }
     {
     }
 

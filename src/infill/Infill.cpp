@@ -504,13 +504,24 @@ void Infill::generateConcentricInfill(const Shape& outline, std::vector<Variable
 {
     const coord_t min_area = infill_line_width_ * infill_line_width_;
 
+    coord_t distance_to_previous_line = line_distance_;
+    if (removed_edge_width_ > 0)
+    {
+        // Keep the lines where they would be without removing the edge, but leave out the ones that have their center in the removed part.
+        // The outline includes the overlap with that part.
+        const coord_t covered_width = removed_edge_width_ + std::max(infill_overlap_, coord_t{ 0 });
+        const coord_t removed_line_count = (covered_width + infill_line_width_ / 2) / line_distance_;
+        distance_to_previous_line += removed_line_count * line_distance_ - removed_edge_width_;
+    }
+
     Shape current_inset = outline;
     Simplify simplifier(settings);
     while (true)
     {
         // If line_distance is 0, start from the same contour as the previous line, except where the previous line closed up the shape.
         // So we add the whole nominal line width first (to allow lines to be closer together than 1 line width if the line distance is smaller) and then subtract line_distance.
-        current_inset = current_inset.offset(infill_line_width_ - line_distance_);
+        current_inset = current_inset.offset(infill_line_width_ - distance_to_previous_line);
+        distance_to_previous_line = line_distance_;
         current_inset = simplifier.polygon(current_inset); // Many insets lead to increasingly detailed shapes. Simplify to speed up processing.
         if (current_inset.area() < min_area) // So small that it's inconsequential. Stop here.
         {

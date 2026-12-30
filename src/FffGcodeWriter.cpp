@@ -3843,7 +3843,8 @@ bool FffGcodeWriter::processSupportInfill(const SliceDataStorage& storage, Layer
                     use_endpieces,
                     skip_some_zags,
                     zag_skip_count,
-                    pocket_size);
+                    pocket_size,
+                    part.inner_brim_width_);
                 infill_comp.generate(
                     wall_toolpaths_here,
                     support_polygons,
