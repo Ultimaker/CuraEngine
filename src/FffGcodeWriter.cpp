@@ -2627,11 +2627,17 @@ void FffGcodeWriter::processSpiralizedWall(
     const bool is_bottom_layer = (layer_nr == mesh.settings.get<LayerIndex>("initial_bottom_layers"));
     const bool is_top_layer = ((size_t)layer_nr == (storage.spiralize_wall_outlines.size() - 1) || storage.spiralize_wall_outlines[layer_nr + 1] == nullptr);
     const int seam_vertex_idx = storage.spiralize_seam_vertex_indices[layer_nr]; // use pre-computed seam vertex index for current layer
-    // output a wall slice that is interpolated between the last and current walls
-    for (const Polygon& wall_outline : part.spiral_wall)
+
+    // The seam vertices and the wall outline of the previous layer belong to the first outline, so only that one can be spiralized.
+    // Print the other outlines without Z gradient. On the bottom layer, that has already been done.
+    if (part.spiral_wall.size() > 1 && ! is_bottom_layer)
     {
-        gcode_layer.spiralizeWallSlice(mesh_config.inset0_config, wall_outline, *last_wall_outline, seam_vertex_idx, last_seam_vertex_idx, is_top_layer, is_bottom_layer);
+        const Shape other_outlines(std::vector<Polygon>(std::next(part.spiral_wall.begin()), part.spiral_wall.end()));
+        gcode_layer.addWalls(other_outlines, mesh.settings, mesh_config.inset0_config, mesh_config.inset0_config, mesh_config.inset0_config, mesh_config.inset0_config);
     }
+
+    // output a wall slice that is interpolated between the last and current walls
+    gcode_layer.spiralizeWallSlice(mesh_config.inset0_config, part.spiral_wall[0], *last_wall_outline, seam_vertex_idx, last_seam_vertex_idx, is_top_layer, is_bottom_layer);
 }
 
 std::optional<FffGcodeWriter::InsetsPreprocessResult> FffGcodeWriter::preProcessInsets(
