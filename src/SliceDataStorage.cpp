@@ -333,7 +333,8 @@ std::vector<bool> SliceDataStorage::getExtrudersUsed(const LayerIndex layer_nr) 
                 = support.supportLayers[std::max(LayerIndex(0), layer_nr)]; // Below layer 0, it's the same as layer 0 (even though it's not stored here).
             if (layer_nr == 0)
             {
-                if (! support_layer.support_infill_parts.empty())
+                // The support brim is cut out of the support infill, so if it covers all the support, there is no infill left.
+                if (! support_layer.support_infill_parts.empty() || ! support_brim.empty())
                 {
                     ret[mesh_group_settings.get<ExtruderTrain&>("support_extruder_nr_layer_0").extruder_nr_] = true;
                 }
