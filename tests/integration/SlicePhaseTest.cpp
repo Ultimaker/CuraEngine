@@ -1,6 +1,8 @@
 // Copyright (c) 2026 UltiMaker
 // CuraEngine is released under the terms of the AGPLv3 or higher
 
+#include <array>
+#include <cmath>
 #include <filesystem>
 #include <numbers>
 
@@ -10,16 +12,13 @@
 #include "Mesh.h"
 #include "Slice.h"
 #include "Slicer.h"
+#include "types/AdaptiveLayer.h"
+#include "types/AdaptiveLayerHeights.h"
 #include "types/Coord_t.h"
 #include "types/geometry/Matrix4x3D.h"
 #include "types/geometry/OpenPolyline.h"
 #include "types/geometry/Polygon.h"
 #include "utils/polygon_utils.h"
-
-namespace curaengine::types
-{
-class AdaptiveLayer;
-}
 
 namespace curaengine
 {
@@ -70,9 +69,38 @@ class SlicePhaseTest : public testing::Test
         scene.settings.add("cutting_mesh", "false");
         scene.settings.add("infill_mesh", "false");
         scene.settings.add("adhesion_type", "none");
+        scene.settings.add("slicing_tolerance", "middle");
 
         // Register an extruder
         Application::getInstance().current_slice_->scene.extruders.push_back(ExtruderTrain(0, &scene.settings));
+    }
+
+protected:
+    static constexpr coord_t truncated_pyramid_base = 20000; // Length of the bottom edges.
+
+    /*
+     * Add a pyramid with a flat top and sides of 45 degrees, so that each height has a square of a different size.
+     */
+    static Mesh& addTruncatedPyramid(Scene& scene, const coord_t height)
+    {
+        Mesh& mesh = scene.mesh_groups.back().meshes.emplace_back(scene.settings);
+        const coord_t bottom = truncated_pyramid_base / 2;
+        const coord_t top = bottom - height;
+        const std::array<Point3LL, 4> bottom_corners{ Point3LL(-bottom, -bottom, 0), Point3LL(bottom, -bottom, 0), Point3LL(bottom, bottom, 0), Point3LL(-bottom, bottom, 0) };
+        const std::array<Point3LL, 4> top_corners{ Point3LL(-top, -top, height), Point3LL(top, -top, height), Point3LL(top, top, height), Point3LL(-top, top, height) };
+
+        mesh.addFace(bottom_corners[0], bottom_corners[2], bottom_corners[1]);
+        mesh.addFace(bottom_corners[0], bottom_corners[3], bottom_corners[2]);
+        mesh.addFace(top_corners[0], top_corners[1], top_corners[2]);
+        mesh.addFace(top_corners[0], top_corners[2], top_corners[3]);
+        for (size_t corner = 0; corner < 4; corner++)
+        {
+            const size_t next_corner = (corner + 1) % 4;
+            mesh.addFace(bottom_corners[corner], bottom_corners[next_corner], top_corners[next_corner]);
+            mesh.addFace(bottom_corners[corner], top_corners[next_corner], top_corners[corner]);
+        }
+        mesh.finish();
+        return mesh;
     }
 };
 
@@ -181,6 +209,70 @@ TEST_F(SlicePhaseTest, Cylinder1000)
             // Due to the reduction in resolution, the final slice will not have the same vertices as the input.
             // Let's say that are allowed to be up to 1/500th of the surface area off.
             EXPECT_LE(polygon_utils::relativeHammingDistance(layer.polygons_, circles), 0.002);
+        }
+    }
+}
+
+/*
+ * A model with a height of exactly 3 adaptive layers must get 3 layers, each with the size that the model has in the middle of that layer.
+ */
+TEST_F(SlicePhaseTest, AdaptiveLayersFillModelHeight)
+{
+    Scene& scene = Application::getInstance().current_slice_->scene;
+    scene.settings.add("layer_height_0", "0.3");
+    Mesh& mesh = addTruncatedPyramid(scene, 900);
+
+    constexpr coord_t layer_thickness = 350;
+    constexpr coord_t initial_layer_thickness = 300;
+    constexpr coord_t variation = 50;
+    constexpr coord_t step_size = 50;
+    constexpr coord_t threshold = 100; // The sides are not steep enough for this, so all layers get the minimum height of 300.
+    AdaptiveLayerHeights adaptive_layers(layer_thickness, variation, step_size, threshold, &scene.mesh_groups.back());
+    ASSERT_GE(adaptive_layers.getLayerCount(), 3);
+
+    const Slicer slicer(&mesh, layer_thickness, adaptive_layers.getLayerCount(), true, adaptive_layers.getLayers(), SlicingTolerance::Middle, initial_layer_thickness);
+
+    for (size_t layer_nr = 0; layer_nr < slicer.layers.size(); layer_nr++)
+    {
+        ASSERT_EQ(adaptive_layers.getLayers()->at(layer_nr).layer_height_, 300);
+        const Shape& polygons = slicer.layers[layer_nr].polygons_;
+        if (layer_nr >= 3)
+        {
+            EXPECT_TRUE(polygons.empty()) << "Layer " << layer_nr << " is above the model.";
+            continue;
+        }
+        const coord_t middle_of_layer = 300 * layer_nr + 150;
+        const coord_t expected_edge = truncated_pyramid_base - 2 * middle_of_layer;
+        EXPECT_NEAR(std::sqrt(polygons.area()), expected_edge, epsilon) << "Layer " << layer_nr;
+    }
+}
+
+/*
+ * Adaptive layers that all have the same height must be sliced exactly like layers of a fixed height.
+ */
+TEST_F(SlicePhaseTest, AdaptiveLayersWithoutVariation)
+{
+    Scene& scene = Application::getInstance().current_slice_->scene;
+    Mesh& mesh = addTruncatedPyramid(scene, 900);
+
+    const auto layer_thickness = scene.settings.get<coord_t>("layer_height");
+    const auto initial_layer_thickness = scene.settings.get<coord_t>("layer_height_0");
+    constexpr coord_t variation = 0;
+    constexpr coord_t step_size = 10;
+    constexpr coord_t threshold = 200;
+    AdaptiveLayerHeights adaptive_layers(layer_thickness, variation, step_size, threshold, &scene.mesh_groups.back());
+    const size_t num_layers = adaptive_layers.getLayerCount();
+
+    for (const SlicingTolerance slicing_tolerance : { SlicingTolerance::Middle, SlicingTolerance::Inclusive, SlicingTolerance::Exclusive })
+    {
+        const Slicer fixed(&mesh, layer_thickness, num_layers, false, nullptr, slicing_tolerance, initial_layer_thickness);
+        const Slicer adaptive(&mesh, layer_thickness, num_layers, true, adaptive_layers.getLayers(), slicing_tolerance, initial_layer_thickness);
+
+        for (size_t layer_nr = 0; layer_nr < num_layers; layer_nr++)
+        {
+            EXPECT_EQ(adaptive.layers[layer_nr].z_, fixed.layers[layer_nr].z_) << "Slicing tolerance " << static_cast<int>(slicing_tolerance) << ", layer " << layer_nr;
+            EXPECT_DOUBLE_EQ(adaptive.layers[layer_nr].polygons_.area(), fixed.layers[layer_nr].polygons_.area())
+                << "Slicing tolerance " << static_cast<int>(slicing_tolerance) << ", layer " << layer_nr;
         }
     }
 }
