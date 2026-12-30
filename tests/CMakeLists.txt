@@ -9,6 +9,7 @@ set(TESTS_SRC_BASE
         ClipperTest
         ExtruderPlanTest
         FffGcodeWriterTest
+        FffPolygonGeneratorTest
         GCodeExportTest
         GCodeTemplateResolverTest
         InfillTest
