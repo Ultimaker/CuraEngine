@@ -3,10 +3,17 @@
 
 #include "FffGcodeWriter.h"
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
+#include <numbers>
+#include <set>
+#include <string>
 #include <unordered_set>
+#include <utility>
 
 #include <scripta/logger.h>
 
@@ -205,6 +212,120 @@ TEST_F(DISABLED_FffGcodeWriterTest, SurfaceGetsExtraInfillLinesUnderIt)
     if (checkPointIsPassed({ mmToInt(29), mmToInt(45) }, mmToInt(0.3)))
         ctr++;
     EXPECT_LE(ctr, 3) << "Selected points in the middle of the square should not be supported by sparse infill";
+}
+
+/*!
+ * Tests the walls of a spiralized layer that has two outlines in one part. The parameter is the layer number.
+ */
+class SpiralizedWallTest : public DISABLED_FffGcodeWriterTest, public testing::WithParamInterface<LayerIndex>
+{
+public:
+    static constexpr LayerIndex bottom_layer_nr = 2; //!< The first layer of the spiral.
+    static constexpr LayerIndex top_layer_nr = 9;
+
+protected:
+    using Segments = std::set<std::pair<Point2LL, Point2LL>>;
+
+    Shape outlines; //!< An outline with 16 corners and one with 3 corners.
+
+    SpiralizedWallTest()
+    {
+        constexpr size_t corner_count = 16;
+        outlines.emplace_back();
+        for (size_t corner = 0; corner < corner_count; ++corner)
+        {
+            const double angle = 2.0 * std::numbers::pi * static_cast<double>(corner) / corner_count;
+            outlines.back().emplace_back(mmToInt(50 + 20 * std::cos(angle)), mmToInt(50 + 20 * std::sin(angle)));
+        }
+        outlines.emplace_back();
+        outlines.back().emplace_back(mmToInt(100), mmToInt(40));
+        outlines.back().emplace_back(mmToInt(120), mmToInt(40));
+        outlines.back().emplace_back(mmToInt(110), mmToInt(60));
+    }
+
+    static void addSegment(Segments& segments, const Point2LL& from, const Point2LL& to)
+    {
+        if (from != to)
+        {
+            segments.insert(std::minmax(from, to));
+        }
+    }
+
+    Segments getOutlineSegments() const
+    {
+        Segments segments;
+        for (const Polygon& outline : outlines)
+        {
+            for (size_t corner = 0; corner < outline.size(); ++corner)
+            {
+                addSegment(segments, outline[corner], outline[(corner + 1) % outline.size()]);
+            }
+        }
+        return segments;
+    }
+
+    /*!
+     * Plan the walls of a layer.
+     * \return All segments that are extruded.
+     */
+    Segments getPrintedSegments(const LayerIndex layer_nr)
+    {
+        constexpr size_t layer_count = top_layer_nr + 1;
+        constexpr int seam_vertex_idx = 10; // The second outline doesn't have this many corners.
+        const std::unique_ptr<SliceDataStorage> storage(setUpStorage());
+        settings->add("initial_bottom_layers", std::to_string(bottom_layer_nr));
+        settings->add("magic_spiralize", "true");
+
+        // Settings that are missing in the file.
+        settings->add("bridge_wall_max_deviation", "0");
+        settings->add("material_delta_temperature_roofing", "0");
+        settings->add("scarf_split_distance", "0");
+        settings->add("wall_0_acceleration", "0");
+        settings->add("wall_0_deceleration", "0");
+        settings->add("wall_0_speed_split_distance", "0");
+
+        Scene& scene = Application::getInstance().current_slice_->scene;
+        scene.current_mesh_group = scene.mesh_groups.begin();
+        scene.current_mesh_group->settings.setParent(settings);
+
+        storage->spiralize_seam_vertex_indices.assign(layer_count, seam_vertex_idx);
+        storage->spiralize_wall_outlines.assign(layer_count, &outlines);
+
+        Mesh mesh(*settings);
+        SliceMeshStorage mesh_storage(&mesh, layer_count);
+        SliceLayerPart& part = mesh_storage.layers[layer_nr].parts.emplace_back();
+        part.spiral_wall = outlines;
+
+        const auto layer_thickness = settings->get<coord_t>("layer_height");
+        const MeshPathConfigs mesh_config(mesh_storage, layer_thickness, layer_nr, { 1.0_r });
+        LayerPlan gcode_layer(*storage, layer_nr, layer_nr * layer_thickness, layer_thickness, 0, { FanSpeedLayerTimeSettings() }, 20, 10, 5000);
+        FffGcodeWriter::InsetsPreprocessResult preprocess_result{ .spiralize = true };
+        constexpr size_t extruder_nr = 0;
+        constexpr bool infill_added = false;
+        fff_gcode_writer.endProcessInsets(preprocess_result, {}, *storage, gcode_layer, mesh_storage, extruder_nr, mesh_config, part, infill_added);
+
+        Segments segments;
+        Point2LL position;
+        for (const routing::GCodePath& path : gcode_layer.extruder_plans_.front().paths_)
+        {
+            for (const Point3LL& point : path.points)
+            {
+                if (! path.isTravelPath())
+                {
+                    addSegment(segments, position, point.toPoint2LL());
+                }
+                position = point.toPoint2LL();
+            }
+        }
+        return segments;
+    }
+};
+
+INSTANTIATE_TEST_SUITE_P(Layers, SpiralizedWallTest, testing::Values(SpiralizedWallTest::bottom_layer_nr, LayerIndex(5), SpiralizedWallTest::top_layer_nr));
+
+TEST_P(SpiralizedWallTest, PrintsOnlyTheOutlines)
+{
+    EXPECT_EQ(getPrintedSegments(GetParam()), getOutlineSegments());
 }
 
 } // namespace curaengine
