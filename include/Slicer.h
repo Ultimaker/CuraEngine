@@ -47,6 +47,12 @@ public:
         const types::SlicingTolerance slicing_tolerance,
         const types::coord_t initial_layer_thickness);
 
+    /*! Joins the volumes that overlap each other within the mesh, if the mesh is set to do so (see the setting meshfix_union_all).
+     * This has to be done before taking the difference or intersection of a layer with something else, which would turn the overlap into a hole.
+     * \param[in] mesh The mesh which is analyzed.
+     * \param[in, out] layers The layers of which the polygons are joined.
+     */
+    static void unionOverlappingVolumes(const Mesh& mesh, std::vector<SlicerLayer>& layers);
 
 private:
     /*!
