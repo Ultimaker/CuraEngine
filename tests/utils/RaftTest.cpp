@@ -123,6 +123,28 @@ TEST_F(RaftTest, StaysBelowThePrint)
     expectRaft(storage, AABB(Point2LL(75000, 175000), Point2LL(125000, 210000)));
 }
 
+TEST_F(RaftTest, StaysBelowShields)
+{
+    // A part of the build plate can't be used, and the shields cross both that part and the edge of the build plate.
+    Application::getInstance().current_slice_->scene.settings.add("machine_disallowed_areas", "[[[-50, -90], [-30, -90], [-30, -70], [-50, -70]]]");
+    Shape shield;
+    shield.push_back(Polygon({ Point2LL(60000, 160000), Point2LL(140000, 160000), Point2LL(140000, 205000), Point2LL(60000, 205000) }, false));
+    const Shape shield_line = shield.offset(200).difference(shield.offset(-200));
+
+    SliceDataStorage draft_shield_storage;
+    draft_shield_storage.draft_protection_shield = shield;
+    SliceDataStorage ooze_shield_storage;
+    ooze_shield_storage.ooze_shield.push_back(shield);
+    for (SliceDataStorage* storage : { &draft_shield_storage, &ooze_shield_storage })
+    {
+        generateRaft(*storage, 100, 170);
+        for (const Shape& outline : { storage->raft_base_outline, storage->raft_interface_outline, storage->raft_surface_outline })
+        {
+            EXPECT_TRUE(shield_line.difference(outline).empty());
+        }
+    }
+}
+
 TEST_F(RaftTest, InnerSupportBaseNeedsNoExtraRoom)
 {
     Application::getInstance().current_slice_->scene.settings.add("support_brim_enable", "true");
@@ -137,6 +159,14 @@ TEST_F(RaftTest, OuterSupportBaseNeedsExtraRoom)
     SliceDataStorage storage;
     generateRaft(storage, 90, 90);
     expectRaft(storage, AABB(Point2LL(71000, 71000), Point2LL(129000, 129000)));
+}
+
+TEST_F(RaftTest, OuterSupportBaseStaysWithinBuildPlate)
+{
+    Application::getInstance().current_slice_->scene.settings.add("support_outer_brim_enable", "true");
+    SliceDataStorage storage;
+    generateRaft(storage, 0, 180);
+    expectRaft(storage, AABB(Point2LL(0, 161000), Point2LL(39000, 200000)));
 }
 
 } // namespace curaengine
