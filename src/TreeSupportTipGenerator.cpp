@@ -25,6 +25,7 @@
 #include "types/geometry/ClosestPoint.h"
 #include "types/geometry/GivenDistPoint.h"
 #include "types/geometry/OpenPolyline.h"
+#include "types/geometry/SingleShape.h"
 #include "utils/algorithm.h"
 #include "utils/math.h"
 #include "utils/polygon_utils.h"
@@ -571,6 +572,8 @@ void TreeSupportTipGenerator::calculateRoofAreas(const SliceMeshStorage& mesh)
         });
 
     std::vector<Shape> additional_support_roofs(mesh.overhang_areas.size(), Shape());
+    // Areas that are too small to be supported should not get a roof either, because branches are generated to hold every roof.
+    const double minimum_area = std::max({ minimum_roof_area_, minimum_support_area_, tip_roof_size_ });
 
     utils::parallel_for<coord_t>(
         0,
@@ -603,12 +606,20 @@ void TreeSupportTipGenerator::calculateRoofAreas(const SliceMeshStorage& mesh)
                         fuzzy_area.push_back(support_roof_drawn_[layer_idx + layer_offset]);
                         fuzzy_area.push_back(potential_support_roofs[layer_idx + layer_offset]);
                     }
-                    fuzzy_area = fuzzy_area.unionPolygons();
-                    fuzzy_area.removeSmallAreas(std::max(minimum_roof_area_, tip_roof_size_));
+
+                    // Compare whole parts instead of separate polygons. Otherwise tiny holes of the removed parts can be left behind, which would then be seen as a valid area.
+                    Shape large_area;
+                    for (const SingleShape& part : fuzzy_area.splitIntoParts(true))
+                    {
+                        if (intToMm2(part.outerPolygon().area()) >= minimum_area)
+                        {
+                            large_area.push_back(part);
+                        }
+                    }
 
                     for (Shape potential_roof : potential_support_roofs[layer_idx].difference(forbidden_here).splitIntoParts())
                     {
-                        if (! potential_roof.intersection(fuzzy_area).empty())
+                        if (! potential_roof.intersection(large_area).empty())
                         {
                             additional_support_roofs[layer_idx].push_back(potential_roof);
                         }
@@ -617,7 +628,7 @@ void TreeSupportTipGenerator::calculateRoofAreas(const SliceMeshStorage& mesh)
                 else
                 {
                     Shape valid_roof = potential_support_roofs[layer_idx].difference(forbidden_here);
-                    valid_roof.removeSmallAreas(std::max(minimum_roof_area_, tip_roof_size_));
+                    valid_roof.removeSmallAreas(minimum_area);
                     additional_support_roofs[layer_idx].push_back(valid_roof);
                 }
             }

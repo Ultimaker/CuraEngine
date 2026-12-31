@@ -16,6 +16,7 @@ set(TESTS_SRC_BASE
         PathOrderOptimizerTest
         PathOrderMonotonicTest
         TimeEstimateCalculatorTest
+        TreeSupportTipGeneratorTest
         WallsComputationTest
 )
 
