@@ -260,6 +260,7 @@ void Slicer::makePolygons(Mesh& mesh, SlicingTolerance slicing_tolerance, std::v
         }
         break;
     case SlicingTolerance::Exclusive:
+        unionOverlappingVolumes(mesh, layers);
         for (size_t layer_nr = 0; layer_nr + 1 < layers.size(); layer_nr++)
         {
             layers[layer_nr].polygons_ = layers[layer_nr].polygons_.intersection(layers[layer_nr + 1].polygons_);
@@ -284,12 +285,14 @@ void Slicer::makePolygons(Mesh& mesh, SlicingTolerance slicing_tolerance, std::v
     const coord_t xy_offset_hole = mesh.settings_.get<coord_t>("hole_xy_offset");
     const coord_t hole_offset_max_diameter = mesh.settings_.get<coord_t>("hole_xy_offset_max_diameter");
 
+    const bool union_all = mesh.settings_.get<bool>("meshfix_union_all");
+
     const auto max_hole_area = std::numbers::pi / 4 * static_cast<double>(hole_offset_max_diameter * hole_offset_max_diameter);
 
     utils::parallel_for<size_t>(
         0,
         layers.size(),
-        [&layers, layer_apply_initial_xy_offset, xy_offset, xy_offset_0, xy_offset_hole, hole_offset_max_diameter, max_hole_area](size_t layer_nr)
+        [&layers, layer_apply_initial_xy_offset, xy_offset, xy_offset_0, xy_offset_hole, hole_offset_max_diameter, max_hole_area, union_all](size_t layer_nr)
         {
             const auto xy_offset_local = (layer_nr <= layer_apply_initial_xy_offset) ? xy_offset_0 : xy_offset;
             if (xy_offset_local != 0)
@@ -298,7 +301,7 @@ void Slicer::makePolygons(Mesh& mesh, SlicingTolerance slicing_tolerance, std::v
             }
             if (xy_offset_hole != 0)
             {
-                const auto parts = layers[layer_nr].polygons_.splitIntoParts();
+                const auto parts = layers[layer_nr].polygons_.splitIntoParts(union_all);
                 layers[layer_nr].polygons_.clear();
 
                 for (const auto& part : parts)
@@ -338,6 +341,21 @@ void Slicer::makePolygons(Mesh& mesh, SlicingTolerance slicing_tolerance, std::v
         });
 
     mesh.expandXY(xy_offset);
+}
+
+void Slicer::unionOverlappingVolumes(const Mesh& mesh, std::vector<SlicerLayer>& layers)
+{
+    if (! mesh.settings_.get<bool>("meshfix_union_all"))
+    {
+        return;
+    }
+
+    utils::parallel_for(
+        layers,
+        [](auto layer_it)
+        {
+            layer_it->polygons_ = layer_it->polygons_.unionPolygons();
+        });
 }
 
 

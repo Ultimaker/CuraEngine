@@ -1,6 +1,7 @@
 // Copyright (c) 2026 UltiMaker
 // CuraEngine is released under the terms of the AGPLv3 or higher
 
+#include <array>
 #include <filesystem>
 #include <numbers>
 
@@ -14,6 +15,7 @@
 #include "types/geometry/Matrix4x3D.h"
 #include "types/geometry/OpenPolyline.h"
 #include "types/geometry/Polygon.h"
+#include "utils/multi_volumes.h"
 #include "utils/polygon_utils.h"
 
 namespace curaengine::types
@@ -56,6 +58,7 @@ class SlicePhaseTest : public testing::Test
         scene.settings.add("magic_mesh_surface_mode", "normal");
         scene.settings.add("meshfix_extensive_stitching", "false");
         scene.settings.add("meshfix_keep_open_polygons", "false");
+        scene.settings.add("meshfix_union_all", "true");
         scene.settings.add("minimum_polygon_circumference", "1");
         scene.settings.add("meshfix_maximum_resolution", "0.04");
         scene.settings.add("meshfix_maximum_deviation", "0.02");
@@ -134,6 +137,120 @@ TEST_F(SlicePhaseTest, Cube)
             }
         }
     }
+}
+
+/*
+ * Tests whether the overlap of the volumes within a mesh stays solid in the operations that are done on the layers before those volumes are joined.
+ */
+class OverlappingVolumesTest : public SlicePhaseTest
+{
+protected:
+    // Two cubes that overlap each other by 5 x 5mm.
+    static constexpr double union_area = 175.0;
+    static constexpr double area_without_overlap = 150.0;
+
+    // Another cube, which covers a part of both cubes and of their overlap.
+    static constexpr double shared_area = 31.0;
+
+    static Settings& settings()
+    {
+        return Application::getInstance().current_slice_->scene.settings;
+    }
+
+    // Add a cube of 10mm to the mesh as a separate volume.
+    static void addCube(Mesh& mesh, const coord_t x, const coord_t y)
+    {
+        const auto corner = [&](const size_t index)
+        {
+            return Point3LL(x + (index & 1) * 10000, y + (index >> 1 & 1) * 10000, (index >> 2) * 10000);
+        };
+        constexpr std::array<std::array<size_t, 4>, 6> sides{ { { 0, 2, 1, 3 }, { 4, 5, 6, 7 }, { 0, 1, 4, 5 }, { 2, 6, 3, 7 }, { 0, 4, 2, 6 }, { 1, 3, 5, 7 } } };
+        for (const auto& [a, b, c, d] : sides)
+        {
+            mesh.addFace(corner(a), corner(b), corner(c));
+            mesh.addFace(corner(b), corner(d), corner(c));
+        }
+    }
+
+    static Mesh makeOverlappingCubes()
+    {
+        Mesh mesh(settings());
+        addCube(mesh, 0, 0);
+        addCube(mesh, 5000, 5000);
+        mesh.finish();
+        return mesh;
+    }
+
+    static Mesh makeOtherCube()
+    {
+        Mesh mesh(settings());
+        addCube(mesh, 7000, -3000);
+        mesh.finish();
+        return mesh;
+    }
+
+    static Slicer slice(Mesh& mesh, const SlicingTolerance slicing_tolerance = SlicingTolerance::Middle)
+    {
+        return Slicer(&mesh, 100, 90, false, nullptr, slicing_tolerance, 200);
+    }
+
+    // The area of a layer halfway up the cubes, in mm².
+    static double getArea(const Slicer& slicer)
+    {
+        return slicer.layers[50].polygons_.area() / 1000000.0;
+    }
+};
+
+TEST_F(OverlappingVolumesTest, HoleHorizontalExpansion)
+{
+    settings().add("hole_xy_offset", "0.1");
+    Mesh mesh = makeOverlappingCubes();
+    EXPECT_NEAR(getArea(slice(mesh)), union_area, 0.01);
+}
+
+TEST_F(OverlappingVolumesTest, ExclusiveSlicingTolerance)
+{
+    Mesh mesh = makeOverlappingCubes();
+    EXPECT_NEAR(getArea(slice(mesh, SlicingTolerance::Exclusive)), union_area, 0.01);
+}
+
+TEST_F(OverlappingVolumesTest, UnionDisabled)
+{
+    settings().add("meshfix_union_all", "false");
+    Mesh mesh = makeOverlappingCubes();
+    EXPECT_NEAR(getArea(slice(mesh, SlicingTolerance::Exclusive)), area_without_overlap, 0.01) << "The volumes may only be joined if that is enabled.";
+}
+
+TEST_F(OverlappingVolumesTest, CarveMultipleVolumes)
+{
+    settings().add("infill_mesh_order", "0");
+    Application::getInstance().current_slice_->scene.current_mesh_group->settings.add("alternate_carve_order", "false");
+    Mesh other_cube = makeOtherCube();
+    Mesh overlapping_cubes = makeOverlappingCubes();
+    Slicer other_cube_slicer = slice(other_cube);
+    Slicer overlapping_cubes_slicer = slice(overlapping_cubes);
+
+    std::vector<Slicer*> volumes{ &other_cube_slicer, &overlapping_cubes_slicer };
+    carveMultipleVolumes(volumes);
+
+    EXPECT_NEAR(getArea(other_cube_slicer), 100.0, 0.01);
+    EXPECT_NEAR(getArea(overlapping_cubes_slicer), union_area - shared_area, 0.01);
+}
+
+TEST_F(OverlappingVolumesTest, CuttingMesh)
+{
+    settings().add("wall_line_width_0", "0.4");
+    std::vector<Mesh> meshes{ makeOverlappingCubes(), makeOtherCube() };
+    meshes[1].settings_.add("cutting_mesh", "true");
+    meshes[1].settings_.add("extruder_nr", "0");
+    Slicer overlapping_cubes_slicer = slice(meshes[0]);
+    Slicer cutting_mesh_slicer = slice(meshes[1]);
+
+    std::vector<Slicer*> volumes{ &overlapping_cubes_slicer, &cutting_mesh_slicer };
+    multi_volumes::carveCuttingMeshes(volumes, meshes);
+
+    EXPECT_NEAR(getArea(overlapping_cubes_slicer), union_area - shared_area, 0.01);
+    EXPECT_NEAR(getArea(cutting_mesh_slicer), shared_area, 0.01);
 }
 
 TEST_F(SlicePhaseTest, Cylinder1000)

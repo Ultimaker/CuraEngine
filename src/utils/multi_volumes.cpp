@@ -22,6 +22,17 @@ using namespace types::geometry;
 using namespace types;
 using namespace utils;
 
+/*!
+ * Join the overlapping volumes within each mesh, so that carving the meshes doesn't turn those overlaps into holes.
+ */
+static void unionOverlappingVolumes(std::vector<Slicer*>& volumes)
+{
+    for (Slicer* volume : volumes)
+    {
+        Slicer::unionOverlappingVolumes(*volume->mesh, volume->layers);
+    }
+}
+
 void carveMultipleVolumes(std::vector<Slicer*>& volumes)
 {
     // Go trough all the volumes, and remove the previous volume outlines from our own outline, so we never have overlapped areas.
@@ -34,6 +45,10 @@ void carveMultipleVolumes(std::vector<Slicer*>& volumes)
         {
             return volume_1->mesh->settings_.get<int>("infill_mesh_order") < volume_2->mesh->settings_.get<int>("infill_mesh_order");
         });
+    if (volumes.size() > 1)
+    {
+        unionOverlappingVolumes(volumes);
+    }
     for (unsigned int volume_1_idx = 1; volume_1_idx < volumes.size(); volume_1_idx++)
     {
         Slicer& volume_1 = *ranked_volumes[volume_1_idx];
@@ -119,11 +134,19 @@ void carveCuttingMeshes(std::vector<Slicer*>& volumes, std::vector<Mesh>& meshes
 {
     // Modifier mesh that change the extruder are treated differently: their volume is removed from regular meshes, then they are intersected with them, and the remainder
     // is subsequently treated as a regular mesh
+    bool has_cutting_mesh = false;
     bool has_extruder_change_mesh = false;
     for (const Mesh& cutting_mesh : meshes)
     {
+        has_cutting_mesh |= cutting_mesh.settings_.get<bool>("cutting_mesh");
         has_extruder_change_mesh |= cutting_mesh.settings_.get<bool>("cutting_mesh") && cutting_mesh.settings_.has("extruder_nr");
     }
+    if (! has_cutting_mesh)
+    {
+        return;
+    }
+
+    unionOverlappingVolumes(volumes);
 
     std::unordered_map<LayerIndex, Shape> layer_printable_mesh_unions;
     if (has_extruder_change_mesh)
