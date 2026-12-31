@@ -235,11 +235,8 @@ void generateSupportInterfaceLayer(
  * \param support_blockers The areas of the current layer where separate parts of the support shouldn't be joined.
  * \return The joined support areas for this layer.
  */
-types::geometry::Shape join(
-    const SliceDataStorage& storage,
-    const types::geometry::Shape& supportLayer_up,
-    types::geometry::Shape& supportLayer_this,
-    const types::geometry::Shape& support_blockers);
+types::geometry::Shape
+    join(const SliceDataStorage& storage, const types::geometry::Shape& supportLayer_up, types::geometry::Shape& supportLayer_this, const types::geometry::Shape& support_blockers);
 
 /*!
  * Move the support up from model (cut away polygons to ensure bottom z distance)
