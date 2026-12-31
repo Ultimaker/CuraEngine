@@ -32,10 +32,10 @@ void generate(SliceDataStorage& storage)
     const auto raft_interface_margin = settings.get<coord_t>("raft_interface_margin");
     const auto raft_surface_margin = settings.get<coord_t>("raft_surface_margin");
 
-    storage.raft_base_outline = storage.raft_surface_outline = storage.raft_interface_outline = storage.getLayerOutlines(0, include_support, dont_include_prime_tower);
-    storage.raft_base_outline = storage.raft_base_outline.offset(raft_base_margin, ClipperLib::jtRound);
-    storage.raft_interface_outline = storage.raft_interface_outline.offset(raft_interface_margin, ClipperLib::jtRound);
-    storage.raft_surface_outline = storage.raft_surface_outline.offset(raft_surface_margin, ClipperLib::jtRound);
+    const Shape first_layer_outline = storage.getLayerOutlines(0, include_support, dont_include_prime_tower);
+    storage.raft_base_outline = first_layer_outline.offset(raft_base_margin, ClipperLib::jtRound);
+    storage.raft_interface_outline = first_layer_outline.offset(raft_interface_margin, ClipperLib::jtRound);
+    storage.raft_surface_outline = first_layer_outline.offset(raft_surface_margin, ClipperLib::jtRound);
 
     const coord_t shield_line_width_layer0 = settings.get<coord_t>("skirt_brim_line_width");
     const coord_t max_raft_distance = std::max(std::max(raft_base_margin, raft_interface_margin), raft_surface_margin);
@@ -128,6 +128,16 @@ void generate(SliceDataStorage& storage)
         settings.get<bool>("raft_surface_remove_inside_corners"),
         settings.get<coord_t>("raft_surface_smoothing"),
         nominal_raft_line_width);
+
+    // Support can be placed up to the edge of the build plate, where there is no room left for the margin around it. Cut off the part of the margin that doesn't fit.
+    const Shape available_area = storage.getMachineBorder().unionPolygons(first_layer_outline);
+    for (Shape* outline : { &storage.raft_base_outline, &storage.raft_interface_outline, &storage.raft_surface_outline })
+    {
+        if (! outline->difference(available_area).empty())
+        {
+            *outline = outline->intersection(available_area);
+        }
+    }
 }
 
 coord_t getTotalThickness()

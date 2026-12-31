@@ -245,12 +245,13 @@ void generateSupportBase(SliceDataStorage& storage)
                 return;
             }
 
+            const bool layer_has_base_outside = has_base_outside && layer_nr < max_outside_layer;
             const coord_t base_outside_extra_width = linear_alg_2d::getSlopedWidth(base_outside_width, base_outside_height, base_outside_curve_magnitude, layer_z);
-            for (SupportInfillPart& part : support_layer.support_infill_parts)
+            if (layer_has_base_outside)
             {
-                if (! part.use_fractional_config_)
+                for (SupportInfillPart* part : parts_to_process)
                 {
-                    part.base_outside_contour_ = part.outline_.offset(base_outside_extra_width);
+                    part->base_outside_contour_ = part->outline_.offset(base_outside_extra_width);
                 }
             }
 
@@ -260,7 +261,7 @@ void generateSupportBase(SliceDataStorage& storage)
                 return;
             }
 
-            if (has_base_outside && layer_nr < max_outside_layer)
+            if (layer_has_base_outside)
             {
                 // Add the models as forbidden areas, offsetted with the XY distance
                 {
