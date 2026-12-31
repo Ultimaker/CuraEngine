@@ -38,6 +38,7 @@ set(TESTS_SRC_UTILS
         PolygonConnectorTest
         PolygonTest
         PolygonUtilsTest
+        RaftTest
         SimplifyTest
         SmoothTest
         SparseGridTest
