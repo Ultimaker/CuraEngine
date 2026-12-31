@@ -663,7 +663,7 @@ void cleanup(SliceDataStorage& storage)
     }
 }
 
-Shape join(const SliceDataStorage& storage, const Shape& supportLayer_up, Shape& supportLayer_this)
+Shape join(const SliceDataStorage& storage, const Shape& supportLayer_up, Shape& supportLayer_this, const Shape& support_blockers)
 {
     Shape joined;
 
@@ -785,6 +785,7 @@ Shape join(const SliceDataStorage& storage, const Shape& supportLayer_up, Shape&
         joined = joined.offset(-half_min_feature_width)
                      .offset(join_distance + half_min_feature_width, ClipperLib::jtRound)
                      .offset(-join_distance, ClipperLib::jtRound)
+                     .difference(support_blockers) // Don't join the support through a support blocker.
                      .unionPolygons(joined);
     }
 
@@ -1355,6 +1356,7 @@ void generateSupportAreasForMesh(
     for (size_t layer_idx = layer_count - 1 - layer_z_distance_top; layer_idx != static_cast<size_t>(-1); layer_idx--)
     {
         Shape layer_this = mesh.full_overhang_areas[layer_idx + layer_z_distance_top];
+        const Shape support_blockers = storage.support.supportLayers[layer_idx].anti_overhang.unionPolygons();
 
         if (extension_offset && ! is_support_mesh_place_holder)
         {
@@ -1378,6 +1380,12 @@ void generateSupportAreasForMesh(
             layer_this = layer_this.unionPolygons(horizontal_expansion);
         }
 
+        if (! support_blockers.empty())
+        {
+            // Don't extend the support into the support blockers, only keep what is directly below the overhang there.
+            layer_this = layer_this.difference(support_blockers).unionPolygons(mesh.overhang_areas[layer_idx + layer_z_distance_top]);
+        }
+
         if (use_towers && ! is_support_mesh_place_holder)
         {
             // handle straight walls
@@ -1396,7 +1404,7 @@ void generateSupportAreasForMesh(
                 layer_above = &empty;
                 layer_this = layer_this.unionPolygons(storage.support.supportLayers[layer_idx].support_mesh);
             }
-            layer_this = join(storage, *layer_above, layer_this).difference(model_mesh_on_layer);
+            layer_this = join(storage, *layer_above, layer_this, support_blockers).difference(model_mesh_on_layer);
         }
 
         // make towers for small support
