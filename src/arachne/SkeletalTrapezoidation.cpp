@@ -2069,20 +2069,18 @@ void SkeletalTrapezoidation::addToolpathSegment(const ExtrusionJunction& from, c
 
 void SkeletalTrapezoidation::connectJunctions(ptr_vector_t<LineJunctions>& edge_junctions)
 {
-    std::unordered_set<edge_t*> unprocessed_quad_starts(graph_.edges_.size() * 5 / 2);
-    for (edge_t& edge : graph_.edges_)
-    {
-        if (! edge.prev_)
-        {
-            unprocessed_quad_starts.insert(&edge);
-        }
-    }
-
+    std::unordered_set<edge_t*> processed_quad_starts;
     std::unordered_set<edge_t*> passed_odd_edges;
 
-    while (! unprocessed_quad_starts.empty())
+    // Keep the most recently added starts first, independent of pointer hashes.
+    // Each traversal visits all quads belonging to one polygon domain.
+    for (auto it = graph_.edges_.rbegin(); it != graph_.edges_.rend(); ++it)
     {
-        edge_t* poly_domain_start = *unprocessed_quad_starts.begin();
+        if (it->prev_ || processed_quad_starts.contains(&*it))
+        {
+            continue;
+        }
+        edge_t* poly_domain_start = &*it;
         edge_t* quad_start = poly_domain_start;
         bool new_domain_start = true;
         do
@@ -2098,7 +2096,7 @@ void SkeletalTrapezoidation::connectJunctions(ptr_vector_t<LineJunctions>& edge_
             edge_t* edge_from_peak = edge_to_peak->next_;
             assert(edge_from_peak);
 
-            unprocessed_quad_starts.erase(quad_start);
+            processed_quad_starts.insert(quad_start);
 
             if (! edge_to_peak->data_.hasExtrusionJunctions())
             {
