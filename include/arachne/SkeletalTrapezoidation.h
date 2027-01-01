@@ -296,19 +296,12 @@ protected:
     void updateIsCentral(); // Update the "is_central" flag for each edge based on the transitioning_angle
 
     /*!
-     * Filter out small central areas.
+     * Filter short, unbranched central chains without local maxima.
      *
      * Only used to get rid of small edges which get marked as central because
      * of rounding errors because the region is so small.
      */
     void filterCentral(types::coord_t max_length);
-
-    /*!
-     * Filter central areas connected to starting_edge recursively.
-     * \return Whether we should unmark this section marked as central, on the
-     * way back out of the recursion.
-     */
-    bool filterCentral(edge_t* starting_edge, types::coord_t traveled_dist, types::coord_t max_length);
 
     /*!
      * Unmark the outermost edges directly connected to the outline, as not

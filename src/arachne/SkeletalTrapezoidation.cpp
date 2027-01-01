@@ -8,6 +8,7 @@
 #include <sstream>
 #include <stack>
 #include <unordered_set>
+#include <vector>
 
 #include <range/v3/algorithm/find_if.hpp>
 #include <scripta/logger.h>
@@ -757,39 +758,62 @@ void SkeletalTrapezoidation::updateIsCentral()
 
 void SkeletalTrapezoidation::filterCentral(coord_t max_length)
 {
+    std::vector<edge_t*> chain;
+    const auto collect_chain = [&](edge_t* current)
+    {
+        chain.clear();
+        coord_t length = 0;
+        // A plateau is safe to filter only if a node on it has a higher neighbour.
+        // Check immediate neighbours so we never recurse around a flat cycle.
+        bool has_ascent = ! current->from_->isLocalMaximum(true);
+        while (current)
+        {
+            length += types::geometry::vSize(current->from_->p_ - current->to_->p_);
+            if (length > max_length)
+            {
+                return false;
+            }
+            if (current->from_->data_.distance_to_boundary_ != current->to_->data_.distance_to_boundary_)
+            {
+                if (! has_ascent)
+                {
+                    return false;
+                }
+                has_ascent = false;
+            }
+            has_ascent = has_ascent || ! current->to_->isLocalMaximum(true);
+            chain.push_back(current);
+
+            // Do not prune individual arms of a junction in traversal order.
+            edge_t* continuation = nullptr;
+            for (edge_t* next = current->next_; next && next != current->twin_; next = next->twin_->next_)
+            {
+                if (! next->data_.isCentral())
+                {
+                    continue;
+                }
+                if (continuation)
+                {
+                    return false;
+                }
+                continuation = next;
+            }
+            current = continuation;
+        }
+        return has_ascent;
+    };
+
     for (edge_t& edge : graph_.edges_)
     {
-        if (isEndOfCentral(edge) && edge.to_->isLocalMaximum() && ! edge.to_->isLocalMaximum())
+        if (isEndOfCentral(edge) && collect_chain(edge.twin_))
         {
-            filterCentral(edge.twin_, 0, max_length);
+            for (edge_t* part : chain)
+            {
+                part->data_.setIsCentral(false);
+                part->twin_->data_.setIsCentral(false);
+            }
         }
     }
-}
-
-bool SkeletalTrapezoidation::filterCentral(edge_t* starting_edge, coord_t traveled_dist, coord_t max_length)
-{
-    coord_t length = types::geometry::vSize(starting_edge->from_->p_ - starting_edge->to_->p_);
-    if (traveled_dist + length > max_length)
-    {
-        return false;
-    }
-
-    bool should_dissolve = true; // Should we unmark this as central and propagate that?
-    for (edge_t* next_edge = starting_edge->next_; next_edge && next_edge != starting_edge->twin_; next_edge = next_edge->twin_->next_)
-    {
-        if (next_edge->data_.isCentral())
-        {
-            should_dissolve &= filterCentral(next_edge, traveled_dist + length, max_length);
-        }
-    }
-
-    should_dissolve &= ! starting_edge->to_->isLocalMaximum(); // Don't filter central regions with a local maximum!
-    if (should_dissolve)
-    {
-        starting_edge->data_.setIsCentral(false);
-        starting_edge->twin_->data_.setIsCentral(false);
-    }
-    return should_dissolve;
 }
 
 void SkeletalTrapezoidation::filterOuterCentral()
